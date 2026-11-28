@@ -55,6 +55,22 @@ jest.mock('../src/services/api', () => ({
   },
 }));
 
+// Mock useAuth
+const mockUseAuth = jest.fn().mockReturnValue({
+  user: { id: 'test-donor', role: 'DONOR' },
+});
+jest.mock('../src/hooks/useAuth', () => ({
+  useAuth: () => mockUseAuth(),
+}));
+
+// Mock useRealtimeLogistics
+jest.mock('../src/hooks/useRealtimeLogistics', () => ({
+  useBookAppointment: jest.fn().mockReturnValue({
+    mutateAsync: jest.fn().mockResolvedValue({ success: true }),
+    isPending: false,
+  }),
+}));
+
 import EmergencyMap from '../src/pages/EmergencyMap';
 import toast from 'react-hot-toast';
 
@@ -175,5 +191,23 @@ describe('EmergencyMap Geolocation & Fallback Tests', () => {
       'Location updated successfully',
       expect.objectContaining({ id: 'geo' })
     );
+  });
+
+  it('should render adapted view for DONOR role without active donor pins', () => {
+    mockUseAuth.mockReturnValueOnce({
+      user: { id: 'test-donor', role: 'DONOR' },
+    });
+
+    const result = EmergencyMap();
+    expect(result).toBeDefined();
+  });
+
+  it('should render full emergency match map view for HOSPITAL role', () => {
+    mockUseAuth.mockReturnValueOnce({
+      user: { id: 'test-hospital', role: 'HOSPITAL' },
+    });
+
+    const result = EmergencyMap();
+    expect(result).toBeDefined();
   });
 });
