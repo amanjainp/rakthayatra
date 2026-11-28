@@ -474,6 +474,21 @@ export const HospitalDashboard: React.FC = () => {
                             </button>
                           </div>
                         )}
+                        {apt.status === 'COMPLETED' && (
+                          <span className="text-[11px] text-emerald-400 font-bold flex items-center justify-end gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Donated & Certified
+                          </span>
+                        )}
+                        {apt.status === 'DID_NOT_DONATE' && (
+                          <span className="text-[11px] text-rose-400 font-medium flex items-center justify-end gap-1">
+                            <XCircle className="w-3.5 h-3.5" /> Did Not Donate
+                          </span>
+                        )}
+                        {apt.status === 'CANCELLED' && (
+                          <span className="text-[11px] text-slate-500 flex items-center justify-end gap-1">
+                            Cancelled
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}

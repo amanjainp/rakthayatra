@@ -863,31 +863,48 @@ export const useMyAppointments = () => {
 
       // Merge server and local appointments deduplicated by ID
       const map = new Map<string, AppointmentItem>();
-      for (const item of serverList) {
-        if (item && item.id) map.set(item.id, item);
+
+      // 1. Seed defaults
+      for (const item of DEFAULT_DEMO_APPOINTMENTS) {
+        map.set(item.id, item);
       }
-      for (const item of cachedList) {
-        if (item && item.id && !map.has(item.id)) {
+
+      // 2. Overlay server list
+      for (const item of serverList) {
+        if (item && item.id) {
           map.set(item.id, item);
         }
       }
 
-      // If no appointments exist in server or local cache (e.g. fresh incognito window), seed with default demo appointments
-      if (map.size === 0) {
-        for (const item of DEFAULT_DEMO_APPOINTMENTS) {
-          map.set(item.id, item);
-        }
-        try {
-          localStorage.setItem('ll_cached_appointments', JSON.stringify(DEFAULT_DEMO_APPOINTMENTS));
-        } catch {
-          // Ignore storage errors in restricted iframe/incognito
+      // 3. Overlay cached items, giving precedence to user actions and terminal status (COMPLETED, DID_NOT_DONATE, CANCELLED)
+      for (const item of cachedList) {
+        if (item && item.id) {
+          const current = map.get(item.id);
+          if (!current) {
+            map.set(item.id, item);
+          } else if (current.status === 'SCHEDULED' && item.status !== 'SCHEDULED') {
+            // Never overwrite a completed/cancelled action with stale server SCHEDULED
+            map.set(item.id, { ...current, ...item, status: item.status });
+          } else {
+            map.set(item.id, { ...current, ...item });
+          }
         }
       }
 
       const merged = Array.from(map.values());
+      try {
+        localStorage.setItem('ll_cached_appointments', JSON.stringify(merged));
+      } catch {}
+
       return merged;
     },
-    initialData: () => DEFAULT_DEMO_APPOINTMENTS,
+    initialData: () => {
+      try {
+        const cached = JSON.parse(localStorage.getItem('ll_cached_appointments') || '[]');
+        if (Array.isArray(cached) && cached.length > 0) return cached;
+      } catch {}
+      return DEFAULT_DEMO_APPOINTMENTS;
+    },
     refetchInterval: 10000,
   });
 };
@@ -961,6 +978,7 @@ export const useBookAppointment = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['donations'] });
       toast.success('Donation appointment scheduled successfully!');
     },
     onError: (err: any) => {
@@ -972,6 +990,61 @@ export const useBookAppointment = () => {
 export const useUpdateAppointmentStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
+    onMutate: async (payload: {
+      appointmentId: string;
+      status: 'COMPLETED' | 'CANCELLED' | 'DID_NOT_DONATE';
+      reason?: string;
+      notes?: string;
+    }) => {
+      // 1. Cancel ongoing refetches
+      await queryClient.cancelQueries({ queryKey: ['my-appointments'] });
+
+      // 2. Snapshot previous value
+      const previous = queryClient.getQueryData<AppointmentItem[]>(['my-appointments']) || [];
+
+      const reasonText = payload.reason || payload.notes;
+
+      // 3. Optimistically update React Query cache immediately
+      const baseList = previous.length > 0 ? previous : DEFAULT_DEMO_APPOINTMENTS;
+      const updatedList = baseList.map((item) =>
+        item.id === payload.appointmentId
+          ? { ...item, status: payload.status, notes: reasonText || item.notes }
+          : item
+      );
+      queryClient.setQueryData<AppointmentItem[]>(['my-appointments'], updatedList);
+
+      // 4. Optimistically update localStorage immediately
+      try {
+        let cached = JSON.parse(localStorage.getItem('ll_cached_appointments') || '[]');
+        if (!Array.isArray(cached) || cached.length === 0) {
+          cached = [...DEFAULT_DEMO_APPOINTMENTS];
+        }
+        let found = false;
+        const updatedCached = cached.map((a: any) => {
+          if (a.id === payload.appointmentId) {
+            found = true;
+            return { ...a, status: payload.status, notes: reasonText || a.notes };
+          }
+          return a;
+        });
+        if (!found) {
+          updatedCached.push({
+            id: payload.appointmentId,
+            status: payload.status,
+            notes: reasonText,
+          });
+        }
+        localStorage.setItem('ll_cached_appointments', JSON.stringify(updatedCached));
+      } catch {
+        // Ignore storage errors
+      }
+
+      // Also trigger query invalidation for donor stats/dashboard so total donations increments
+      queryClient.invalidateQueries({ queryKey: ['donorDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['donations'] });
+
+      return { previous };
+    },
     mutationFn: async (payload: {
       appointmentId: string;
       status: 'COMPLETED' | 'CANCELLED' | 'DID_NOT_DONATE';
@@ -993,22 +1066,12 @@ export const useUpdateAppointmentStatus = () => {
         // Continue even if network is offline to update local state
       }
 
-      try {
-        const cached = JSON.parse(localStorage.getItem('ll_cached_appointments') || '[]');
-        const updated = cached.map((a: any) =>
-          a.id === payload.appointmentId
-            ? { ...a, status: payload.status, notes: reasonText || a.notes }
-            : a
-        );
-        localStorage.setItem('ll_cached_appointments', JSON.stringify(updated));
-      } catch {
-        // Ignore storage errors
-      }
-
       return { success: true };
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['my-appointments'] });
+      queryClient.invalidateQueries({ queryKey: ['donorDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['donations'] });
       if (variables.status === 'COMPLETED') {
         toast.success('Donation completed! Record and certificate updated.');
       } else if (variables.status === 'DID_NOT_DONATE') {
@@ -1017,8 +1080,11 @@ export const useUpdateAppointmentStatus = () => {
         toast('Appointment cancelled.', { icon: 'ℹ️' });
       }
     },
-    onError: (err: any) => {
-      toast.error(getErrorMessage(err, 'Failed to update appointment'));
+    onError: (_err: any, _vars: any, context: any) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['my-appointments'], context.previous);
+      }
+      toast.error('Failed to update appointment status');
     },
   });
 };

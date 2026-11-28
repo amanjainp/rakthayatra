@@ -614,6 +614,15 @@ Generated on: ${new Date().toLocaleDateString()}
                               Cancel
                             </button>
                           )}
+                          {apt.status === 'COMPLETED' && (
+                            <button
+                              onClick={downloadCertificate}
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 transition-all cursor-pointer inline-flex items-center gap-1"
+                              title="Download verified donation certificate"
+                            >
+                              <Award className="w-3.5 h-3.5" /> Certificate
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
