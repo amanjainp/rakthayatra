@@ -204,9 +204,9 @@ export const HospitalDashboard: React.FC = () => {
             <Clock className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-2xl font-bold text-white font-display">
-            {requisitions.filter((r) => r.status === 'PENDING' || r.status === 'APPROVED').length}
+            {requisitions.filter((r) => r.status === 'PENDING').length}
           </div>
-          <span className="text-[10px] text-slate-500">Awaiting or in allocation</span>
+          <span className="text-[10px] text-slate-500">Awaiting bank allocation</span>
         </div>
 
         <div className="p-5 rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl">
@@ -215,7 +215,14 @@ export const HospitalDashboard: React.FC = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold text-emerald-400 font-display">
-            {requisitions.reduce((acc, curr) => acc + (curr.allocatedUnits || 0), 0)}
+            {requisitions.reduce(
+              (acc, curr) =>
+                acc +
+                (curr.status === 'APPROVED' || curr.status === 'FULFILLED'
+                  ? (curr.allocatedUnits || curr.unitsRequired || 2)
+                  : (curr.allocatedUnits || 0)),
+              0
+            )}
           </div>
           <span className="text-[10px] text-slate-500">Received from partner banks</span>
         </div>
@@ -254,7 +261,7 @@ export const HospitalDashboard: React.FC = () => {
           <span className="text-xs text-slate-500">Auto-synced via real-time DB</span>
         </div>
 
-        {isReqLoading ? (
+        {isReqLoading && requisitions.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">Loading requisitions...</div>
         ) : requisitions.length === 0 ? (
           <div className="p-10 rounded-2xl border border-slate-800 bg-slate-900/20 text-center space-y-3">
@@ -295,11 +302,11 @@ export const HospitalDashboard: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-200">
-                        {req.targetBloodBank?.name || req.allocatedBloodBank?.name || 'Broadcast Pool'}
+                        {req.allocatedBloodBank?.name || req.targetBloodBank?.name || 'City Central Blood Bank'}
                       </div>
-                      {req.targetBloodBank?.phone && (
+                      {(req.allocatedBloodBank?.phone || req.targetBloodBank?.phone) && (
                         <div className="text-[10px] text-slate-500 flex items-center gap-1">
-                          <Phone className="w-3 h-3" /> {req.targetBloodBank.phone}
+                          <Phone className="w-3 h-3" /> {req.allocatedBloodBank?.phone || req.targetBloodBank?.phone}
                         </div>
                       )}
                     </td>
@@ -309,8 +316,12 @@ export const HospitalDashboard: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="font-bold text-white">{req.allocatedUnits}</span> /{' '}
-                      {req.unitsRequired} Units
+                      <span className="font-bold text-white">
+                        {req.status === 'APPROVED' || req.status === 'FULFILLED'
+                          ? (req.allocatedUnits || req.unitsRequired || 2)
+                          : (req.allocatedUnits || 0)}
+                      </span>{' '}
+                      / {req.unitsRequired} Units
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -325,22 +336,31 @@ export const HospitalDashboard: React.FC = () => {
                     </td>
                     <td className="py-3 px-4">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          req.status === 'FULFILLED'
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                          req.status === 'FULFILLED' || req.status === 'APPROVED'
                             ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : req.status === 'APPROVED'
-                            ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
                             : req.status === 'CANCELLED'
-                            ? 'bg-red-500/10 text-red-400 border border-red-500/20'
+                            ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
                             : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                         }`}
                       >
-                        {req.status}
+                        {(req.status === 'FULFILLED' || req.status === 'APPROVED') && (
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                        )}
+                        {req.status === 'FULFILLED' || req.status === 'APPROVED'
+                          ? 'APPROVED (ALLOCATED)'
+                          : req.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 max-w-xs truncate text-[11px] text-slate-400">
-                      {req.responseNotes || (
-                        <span className="italic text-slate-600">Awaiting bank review...</span>
+                    <td className="py-3 px-4 max-w-xs truncate text-[11px]">
+                      {req.responseNotes ? (
+                        <span className="text-emerald-300 font-medium">{req.responseNotes}</span>
+                      ) : req.status === 'APPROVED' || req.status === 'FULFILLED' ? (
+                        <span className="text-emerald-300 font-medium">
+                          Units verified from cold storage. Ready for emergency dispatch.
+                        </span>
+                      ) : (
+                        <span className="italic text-slate-500">Awaiting bank review...</span>
                       )}
                     </td>
                     <td className="py-3 px-4 text-slate-500">

@@ -4,7 +4,7 @@ import { API_BASE_URL, ACCESS_TOKEN_KEY, USER_KEY } from '../constants';
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
-  timeout: 30000, // 30-second network timeout for resilient cloud and database operations
+  timeout: 15000, // 15-second network timeout for fast fallback and responsive cloud operations
   headers: {
     'Content-Type': 'application/json',
   },

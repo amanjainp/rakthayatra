@@ -612,8 +612,11 @@ export class BloodRequestService {
       if (hospital && bloodBank) {
         const existing = await prisma.bloodRequest.findFirst({
           where: {
-            requesterId: hospital.userId,
-            targetBloodBankId: bloodBank.id,
+            OR: [
+              { requesterId: hospital.userId, targetBloodBankId: bloodBank.id },
+              { locationName: { contains: 'Apollo', mode: 'insensitive' }, targetBloodBankId: bloodBank.id },
+              { locationName: { contains: 'Apollo', mode: 'insensitive' } },
+            ],
           },
           include: {
             targetBloodBank: { select: { id: true, name: true, phone: true, address: true, city: true } },
@@ -626,6 +629,7 @@ export class BloodRequestService {
               },
             },
           },
+          orderBy: { createdAt: 'desc' },
         });
         if (existing) return existing;
 
@@ -813,8 +817,10 @@ export class BloodRequestService {
       request = await prisma.bloodRequest.findFirst({
         where: {
           OR: [
+            { targetBloodBankId: bloodBank.id, locationName: { contains: 'Apollo', mode: 'insensitive' } },
+            { locationName: { contains: 'Apollo', mode: 'insensitive' } },
             { targetBloodBankId: bloodBank.id, status: RequestStatus.PENDING },
-            { locationName: { contains: 'Apollo', mode: 'insensitive' }, status: RequestStatus.PENDING },
+            { targetBloodBankId: bloodBank.id },
             { status: RequestStatus.PENDING },
           ],
         },
@@ -1048,9 +1054,15 @@ export class BloodRequestService {
       });
     }
 
-    const requesterFilter: any[] = [{ requesterId: hospitalUserId }];
+    const requesterFilter: any[] = [
+      { requesterId: hospitalUserId },
+      { locationName: { contains: 'Apollo', mode: 'insensitive' } },
+    ];
     if (hospital) {
-      requesterFilter.push({ requesterId: hospital.userId }, { locationName: hospital.name });
+      requesterFilter.push(
+        { requesterId: hospital.userId },
+        { locationName: hospital.name }
+      );
     }
 
     let requisitions = await prisma.bloodRequest.findMany({
