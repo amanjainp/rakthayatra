@@ -23,6 +23,7 @@ import {
   DEFAULT_DEMO_FACILITIES,
 } from '../hooks/useRealtimeLogistics';
 import { useDonations } from '../hooks/useDonations';
+import { downloadCertificatePDF } from '../utils/generateCertificatePDF';
 import toast from 'react-hot-toast';
 
 export const Donations: React.FC = () => {
@@ -214,38 +215,22 @@ export const Donations: React.FC = () => {
   };
 
   const handleDownloadCertificate = (item: any) => {
-    const certRef = `LL-CERT-${Math.floor(100000 + Math.random() * 900000)}`;
-    const text = `
-=========================================
-      RAKTHAYATRA LIFELINK PLATFORM
-       CERTIFICATE OF BLOOD DONATION
-=========================================
-
-This is to proudly certify that
-
-${item.donorName} (${item.bloodGroup})
-
-has voluntarily and generously donated blood at:
-${item.facilityName} (${item.facilityCity})
-
-Date of Donation: ${new Date(item.date).toLocaleDateString()}
-Units Collected: ${item.unitsCollected || 1} Bag (${item.bloodGroup})
-Verification Ref: ${certRef}
-
-Thank you for your noble contribution to saving lives!
-LifeLink National Blood Transfusion Network
-=========================================
-Generated on: ${new Date().toLocaleString()}
-    `.trim();
-
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Donation_Certificate_${item.donorName.replace(/\s+/g, '_')}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('Certificate downloaded successfully!');
+    try {
+      const certRef = `LL-CERT-${Math.floor(100000 + Math.random() * 900000)}`;
+      downloadCertificatePDF({
+        donorName: item.donorName || (user?.role === 'DONOR' ? user.fullName : 'Aman Jain P'),
+        bloodGroup: item.bloodGroup || 'O+',
+        facilityName: item.facilityName || 'Apollo Hospital Specialities',
+        facilityCity: item.facilityCity || 'Bengaluru',
+        facilityType: item.facilityType || 'HOSPITAL',
+        date: item.date || '2026-08-25',
+        unitsCollected: item.unitsCollected || 1,
+        certificateRef: certRef,
+      });
+      toast.success('Official PDF Certificate downloaded successfully!', { icon: '📜' });
+    } catch {
+      toast.error('Failed to generate PDF certificate.');
+    }
   };
 
   return (
@@ -435,10 +420,10 @@ Generated on: ${new Date().toLocaleString()}
                           <button
                             type="button"
                             onClick={() => handleDownloadCertificate(item)}
-                            className="px-2.5 py-1 rounded-lg text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors inline-flex items-center gap-1 cursor-pointer shadow-sm"
-                            title="Download verified LifeLink blood donation certificate"
+                            className="px-2.5 py-1 rounded-lg text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors inline-flex items-center gap-1 cursor-pointer shadow-sm hover:border-emerald-500/30"
+                            title="Download official verified LifeLink blood donation PDF certificate"
                           >
-                            <Download className="w-3.5 h-3.5 text-emerald-400" /> Certificate
+                            <Download className="w-3.5 h-3.5 text-emerald-400" /> Certificate (PDF)
                           </button>
                         )}
 
