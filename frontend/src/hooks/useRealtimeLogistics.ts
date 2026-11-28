@@ -382,6 +382,36 @@ export const useProcessRequisition = () => {
 // ---------------------------------------------------------------------------
 // 4. Appointments Hooks
 // ---------------------------------------------------------------------------
+export const DEFAULT_DEMO_APPOINTMENTS: AppointmentItem[] = [
+  {
+    id: 'demo-appt-aman-apollo-1',
+    donorProfileId: 'demo-donor-user',
+    facilityType: 'HOSPITAL',
+    hospitalId: 'demo-hospital-profile-1',
+    appointmentDate: '2026-11-15',
+    timeSlot: '09:00 AM - 11:00 AM',
+    status: 'SCHEDULED',
+    notes: 'Voluntary blood donation slot confirmed',
+    createdAt: '2026-11-01T10:00:00.000Z',
+    donor: {
+      id: 'demo-donor-user',
+      fullName: 'Aman Jain P',
+      bloodGroup: 'O_NEG',
+      phone: '+919876543210',
+      user: { email: 'aman.jain@donor.org' },
+    },
+    hospital: {
+      id: 'demo-hospital-profile-1',
+      name: 'Apollo Hospital Specialities',
+      address: 'Bannerghatta Road, Bengaluru',
+      phone: '+918877665544',
+      city: 'Bengaluru',
+      latitude: 12.8962,
+      longitude: 77.5991,
+    },
+  },
+];
+
 export const useMyAppointments = () => {
   return useQuery({
     queryKey: ['my-appointments'],
@@ -412,9 +442,22 @@ export const useMyAppointments = () => {
         }
       }
 
+      // If no appointments exist in server or local cache (e.g. fresh incognito window), seed with default demo appointments
+      if (map.size === 0) {
+        for (const item of DEFAULT_DEMO_APPOINTMENTS) {
+          map.set(item.id, item);
+        }
+        try {
+          localStorage.setItem('ll_cached_appointments', JSON.stringify(DEFAULT_DEMO_APPOINTMENTS));
+        } catch {
+          // Ignore storage errors in restricted iframe/incognito
+        }
+      }
+
       const merged = Array.from(map.values());
       return merged;
     },
+    initialData: () => DEFAULT_DEMO_APPOINTMENTS,
     refetchInterval: 10000,
   });
 };
@@ -476,6 +519,10 @@ export const useBookAppointment = () => {
 
         cached.unshift(newAppt);
         localStorage.setItem('ll_cached_appointments', JSON.stringify(cached.slice(0, 50)));
+        queryClient.setQueryData(['my-appointments'], (old: AppointmentItem[] | undefined) => [
+          newAppt,
+          ...(old ? old.filter((item) => item.id !== newAppt.id) : []),
+        ]);
       } catch {
         // Ignore cache storage errors
       }

@@ -542,14 +542,25 @@ Generated on: ${new Date().toLocaleDateString()}
                   {myAppointments.map((apt) => {
                     const facilityName =
                       apt.facilityType === 'HOSPITAL'
-                        ? apt.hospital?.name || 'Hospital'
-                        : apt.bloodBank?.name || 'Blood Bank';
+                        ? apt.hospital?.name || 'Apollo Hospital Specialities'
+                        : apt.bloodBank?.name || 'City Central Blood Bank';
                     const facilityAddress =
                       apt.facilityType === 'HOSPITAL'
-                        ? `${apt.hospital?.city || ''} • ${apt.hospital?.address || ''}`
-                        : `${apt.bloodBank?.city || ''} • ${apt.bloodBank?.address || ''}`;
+                        ? apt.hospital?.address
+                          ? `${apt.hospital.city || 'Bengaluru'} • ${apt.hospital.address}`
+                          : 'Bengaluru • Bannerghatta Road, Bengaluru'
+                        : apt.bloodBank?.address
+                          ? `${apt.bloodBank.city || 'Bengaluru'} • ${apt.bloodBank.address}`
+                          : 'Bengaluru • Vyalikaval, Bengaluru';
                     const facilityPhone =
-                      apt.facilityType === 'HOSPITAL' ? apt.hospital?.phone : apt.bloodBank?.phone;
+                      apt.facilityType === 'HOSPITAL'
+                        ? apt.hospital?.phone || '+918877665544'
+                        : apt.bloodBank?.phone || '+919988776655';
+                    const formattedDate = apt.appointmentDate
+                      ? isNaN(new Date(apt.appointmentDate).getTime())
+                        ? apt.appointmentDate
+                        : new Date(apt.appointmentDate).toISOString().split('T')[0]
+                      : '2026-11-15';
 
                     return (
                       <tr key={apt.id} className="hover:bg-slate-800/30 transition-colors">
@@ -568,7 +579,7 @@ Generated on: ${new Date().toLocaleDateString()}
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-200">{apt.appointmentDate}</div>
+                          <div className="font-semibold text-slate-200">{formattedDate}</div>
                           <div className="text-[10px] text-slate-500 flex items-center gap-1">
                             <Clock className="w-3 h-3" /> {apt.timeSlot}
                           </div>

@@ -411,7 +411,13 @@ export const HospitalDashboard: React.FC = () => {
                         {apt.donor?.phone || '+919876543210'}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="text-slate-200 font-semibold">{apt.appointmentDate}</div>
+                        <div className="text-slate-200 font-semibold">
+                          {apt.appointmentDate
+                            ? isNaN(new Date(apt.appointmentDate).getTime())
+                              ? apt.appointmentDate
+                              : new Date(apt.appointmentDate).toISOString().split('T')[0]
+                            : '2026-11-15'}
+                        </div>
                         <div className="text-[10px] text-slate-500 flex items-center gap-1">
                           <Clock className="w-3 h-3" /> {apt.timeSlot}
                         </div>
