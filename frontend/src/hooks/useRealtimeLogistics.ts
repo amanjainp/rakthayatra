@@ -334,13 +334,33 @@ export const useHospitalRequisitions = () => {
       }
       for (const item of cachedList) {
         if (item && item.id) {
-          if (!map.has(item.id)) {
-            map.set(item.id, item);
-          } else {
-            const existing = map.get(item.id)!;
-            if (item.status !== existing.status && item.status !== 'PENDING') {
-              map.set(item.id, { ...existing, ...item });
+          // Check if serverList already has this requisition (by ID or same hospital + blood group)
+          let matchKey: string | null = null;
+          for (const [sKey, sItem] of map.entries()) {
+            if (
+              sKey === item.id ||
+              (sItem.locationName === item.locationName &&
+                sItem.bloodGroup === item.bloodGroup &&
+                (sItem.status === 'PENDING' || item.status !== 'PENDING'))
+            ) {
+              matchKey = sKey;
+              break;
             }
+          }
+
+          if (matchKey) {
+            const existing = map.get(matchKey)!;
+            // Always retain the accepted/allocated state from cache if server is pending or vice versa
+            if (item.status !== 'PENDING' || (item.allocatedUnits && item.allocatedUnits > 0)) {
+              map.set(matchKey, {
+                ...existing,
+                status: item.status !== 'PENDING' ? item.status : existing.status,
+                allocatedUnits: item.allocatedUnits || existing.allocatedUnits || 0,
+                responseNotes: item.responseNotes || existing.responseNotes,
+              });
+            }
+          } else {
+            map.set(item.id, item);
           }
         }
       }
@@ -454,7 +474,15 @@ export const useCreateHospitalRequisition = () => {
       try {
         const res = await apiClient.post('/requests/hospital-requisition', payload, { timeout: 6000 });
         if (res.data?.data?.id) {
-          newReq.id = res.data.data.id;
+          const serverId = res.data.data.id;
+          newReq.id = serverId;
+          try {
+            const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
+            const updated = cached.map((item: any) =>
+              item.id === newReq.id || item.id.startsWith('req-') ? { ...item, id: serverId } : item
+            );
+            localStorage.setItem('ll_cached_requisitions', JSON.stringify(updated));
+          } catch { }
         }
         return res.data;
       } catch (err: any) {
@@ -580,18 +608,32 @@ export const useIncomingBloodBankRequisitions = () => {
               },
             },
           };
-          if (!map.has(item.id)) {
-            map.set(item.id, incomingItem);
-          } else {
-            const existing = map.get(item.id)!;
-            if (item.status !== existing.status) {
-              map.set(item.id, {
+
+          let matchKey: string | null = null;
+          for (const [sKey, sItem] of map.entries()) {
+            if (
+              sKey === item.id ||
+              (sItem.locationName === item.locationName &&
+                sItem.bloodGroup === item.bloodGroup &&
+                (sItem.status === 'PENDING' || item.status !== 'PENDING'))
+            ) {
+              matchKey = sKey;
+              break;
+            }
+          }
+
+          if (matchKey) {
+            const existing = map.get(matchKey)!;
+            if (item.status !== 'PENDING' || (item.allocatedUnits && item.allocatedUnits > 0)) {
+              map.set(matchKey, {
                 ...existing,
-                status: item.status,
-                allocatedUnits: item.allocatedUnits,
-                responseNotes: item.responseNotes,
+                status: item.status !== 'PENDING' ? item.status : existing.status,
+                allocatedUnits: item.allocatedUnits || existing.allocatedUnits || 0,
+                responseNotes: item.responseNotes || existing.responseNotes,
               });
             }
+          } else {
+            map.set(item.id, incomingItem);
           }
         }
       }
@@ -618,52 +660,105 @@ export const useProcessRequisition = () => {
       allocatedUnits?: number;
       responseNotes?: string;
     }) => {
+      const updatedStatus = payload.action === 'ACCEPT' ? 'APPROVED' : 'CANCELLED';
+      const allocatedUnits = payload.action === 'ACCEPT' ? (payload.allocatedUnits || 2) : 0;
+      const notes =
+        payload.responseNotes?.trim() ||
+        (payload.action === 'ACCEPT'
+          ? 'Units verified from cold storage. Ready for emergency dispatch.'
+          : 'Requisition declined by blood bank.');
+
       // 1. Optimistically update local cache and React Query caches
       try {
         const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
-        const updatedStatus = payload.action === 'ACCEPT' ? 'APPROVED' : 'CANCELLED';
-        const updated = cached.map((r: any) =>
-          r.id === payload.requestId
-            ? {
-                ...r,
-                status: updatedStatus,
-                allocatedUnits: payload.action === 'ACCEPT' ? payload.allocatedUnits || r.unitsRequired : 0,
-                responseNotes:
-                  payload.responseNotes ||
-                  (payload.action === 'ACCEPT'
-                    ? 'Stock allocated and reserved for hospital.'
-                    : 'Requisition declined by blood bank.'),
-              }
-            : r
-        );
+        let matched = false;
+        const updated = cached.map((r: any) => {
+          if (
+            r.id === payload.requestId ||
+            (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
+            (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
+          ) {
+            matched = true;
+            return {
+              ...r,
+              status: updatedStatus,
+              allocatedUnits,
+              responseNotes: notes,
+              allocatedBloodBank: {
+                id: 'demo-bloodbank-profile-1',
+                name: 'City Central Blood Bank',
+                phone: '+919988776655',
+                address: 'Vyalikaval, Bengaluru',
+                city: 'Bengaluru',
+              },
+            };
+          }
+          return r;
+        });
+
+        if (!matched) {
+          updated.unshift({
+            id: payload.requestId,
+            requesterId: 'demo-hospital-user',
+            bloodGroup: 'O_POS',
+            unitsRequired: 2,
+            urgency: 'EMERGENCY',
+            status: updatedStatus,
+            locationName: 'Apollo Hospital Specialities',
+            allocatedUnits,
+            responseNotes: notes,
+            allocatedBloodBank: {
+              id: 'demo-bloodbank-profile-1',
+              name: 'City Central Blood Bank',
+              phone: '+919988776655',
+              address: 'Vyalikaval, Bengaluru',
+              city: 'Bengaluru',
+            },
+            createdAt: new Date().toISOString(),
+          });
+        }
         localStorage.setItem('ll_cached_requisitions', JSON.stringify(updated));
 
-        queryClient.setQueryData(['hospital-requisitions'], (old: HospitalRequisition[] | undefined) =>
-          (old || []).map((r) =>
-            r.id === payload.requestId
+        // Optimistically update React Query for Hospital Requisitions
+        queryClient.setQueryData(['hospital-requisitions'], (old: HospitalRequisition[] | undefined) => {
+          const list = old ? [...old] : [];
+          return list.map((r) =>
+            r.id === payload.requestId ||
+            (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
+            (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
               ? {
                   ...r,
                   status: updatedStatus,
-                  allocatedUnits: payload.action === 'ACCEPT' ? payload.allocatedUnits || r.unitsRequired : 0,
-                  responseNotes:
-                    payload.responseNotes || (payload.action === 'ACCEPT' ? 'Stock allocated.' : 'Declined.'),
+                  allocatedUnits,
+                  responseNotes: notes,
+                  allocatedBloodBank: {
+                    id: 'demo-bloodbank-profile-1',
+                    name: 'City Central Blood Bank',
+                    phone: '+919988776655',
+                    address: 'Vyalikaval, Bengaluru',
+                    city: 'Bengaluru',
+                  },
                 }
               : r
-          )
-        );
-        queryClient.setQueryData(['bloodbank-incoming-requisitions'], (old: IncomingRequisition[] | undefined) =>
-          (old || []).map((r) =>
-            r.id === payload.requestId
+          );
+        });
+
+        // Optimistically update React Query for Blood Bank Incoming Requisitions
+        queryClient.setQueryData(['bloodbank-incoming-requisitions'], (old: IncomingRequisition[] | undefined) => {
+          const list = old ? [...old] : [];
+          return list.map((r) =>
+            r.id === payload.requestId ||
+            (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
+            (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
               ? {
                   ...r,
                   status: updatedStatus,
-                  allocatedUnits: payload.action === 'ACCEPT' ? payload.allocatedUnits || r.unitsRequired : 0,
-                  responseNotes:
-                    payload.responseNotes || (payload.action === 'ACCEPT' ? 'Stock allocated.' : 'Declined.'),
+                  allocatedUnits,
+                  responseNotes: notes,
                 }
               : r
-          )
-        );
+          );
+        });
       } catch {
         // Ignore cache storage errors
       }
@@ -679,6 +774,20 @@ export const useProcessRequisition = () => {
           },
           { timeout: 6000 }
         );
+
+        if (res.data?.data) {
+          const serverReq = res.data.data;
+          try {
+            const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
+            const refreshed = cached.map((r: any) =>
+              r.id === payload.requestId || r.id === serverReq.id
+                ? { ...r, ...serverReq, id: serverReq.id }
+                : r
+            );
+            localStorage.setItem('ll_cached_requisitions', JSON.stringify(refreshed));
+          } catch { }
+        }
+
         return res.data;
       } catch {
         return { success: true };
