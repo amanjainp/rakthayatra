@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building,
   Plus,
@@ -90,6 +90,20 @@ export const HospitalDashboard: React.FC = () => {
   const [urgency, setUrgency] = useState<'NORMAL' | 'EMERGENCY'>('NORMAL');
   const [message, setMessage] = useState('');
 
+  // Auto-initialize targetBankId from available blood banks
+  useEffect(() => {
+    if (bloodBanks.length > 0 && !targetBankId) {
+      setTargetBankId(bloodBanks[0].id);
+    }
+  }, [bloodBanks, targetBankId]);
+
+  const handleOpenRequisitionModal = () => {
+    if (bloodBanks.length > 0 && !targetBankId) {
+      setTargetBankId(bloodBanks[0].id);
+    }
+    setIsRequisitionOpen(true);
+  };
+
   // Emergency Broadcast Form state
   const [broadcastRadius, setBroadcastRadius] = useState(50);
   const [broadcastGroup, setBroadcastGroup] = useState('O_POS');
@@ -102,11 +116,11 @@ export const HospitalDashboard: React.FC = () => {
 
   const handleCreateRequisitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetBankId) return;
+    const finalBankId = targetBankId || bloodBanks[0]?.id || 'demo-bloodbank-profile-1';
 
     try {
       await createRequisition.mutateAsync({
-        targetBloodBankId: targetBankId,
+        targetBloodBankId: finalBankId,
         bloodGroup,
         unitsRequired: Number(unitsRequired),
         urgency,
@@ -173,12 +187,7 @@ export const HospitalDashboard: React.FC = () => {
 
           <Button
             variant="primary"
-            onClick={() => {
-              if (bloodBanks.length > 0 && !targetBankId) {
-                setTargetBankId(bloodBanks[0].id);
-              }
-              setIsRequisitionOpen(true);
-            }}
+            onClick={handleOpenRequisitionModal}
             className="flex items-center gap-2 shadow-lg shadow-rose-600/30"
           >
             <Plus className="w-4 h-4" />
@@ -256,7 +265,7 @@ export const HospitalDashboard: React.FC = () => {
             </p>
             <Button
               variant="outline"
-              onClick={() => setIsRequisitionOpen(true)}
+              onClick={handleOpenRequisitionModal}
               className="text-xs"
             >
               Raise Requisition
@@ -570,7 +579,7 @@ export const HospitalDashboard: React.FC = () => {
           <div>
             <label className="block text-slate-300 font-semibold mb-1">Target Blood Bank</label>
             <select
-              value={targetBankId}
+              value={targetBankId || bloodBanks[0]?.id || ''}
               onChange={(e) => setTargetBankId(e.target.value)}
               className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 outline-none"
               required
