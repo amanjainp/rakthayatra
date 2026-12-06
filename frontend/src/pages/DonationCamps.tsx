@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useCamps } from '../hooks/useCamps';
+import { useCamps, getAttendedCampIds } from '../hooks/useCamps';
 import { useAuth } from '../hooks/useAuth';
-import { Calendar, Plus, MapPin, Sparkles, Megaphone, UserPlus, Users } from 'lucide-react';
+import { Calendar, Plus, MapPin, Sparkles, Megaphone, UserPlus, Users, CheckCircle2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
@@ -14,16 +14,19 @@ export const DonationCamps: React.FC = () => {
   const [volunteerTargetId, setVolunteerTargetId] = useState<string | null>(null);
 
   const { data: camps = [], sync, createCamp, registerDonor, registerVolunteer, associateHospital, isCreatingCamp } = useCamps();
+  const attendedCampIds = getAttendedCampIds();
 
   const { register: regCamp, handleSubmit: handleCamp, reset: resetCamp } = useForm({
     defaultValues: {
       name: '',
+      organizer: user?.bloodBankProfile?.name || user?.fullName || '',
       location: '',
+      city: user?.bloodBankProfile?.city || 'Bengaluru',
       startDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
       endDate: new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0],
-      bloodBankId: '',
-      latitude: '',
-      longitude: '',
+      bloodBankId: user?.bloodBankProfile?.id || '',
+      latitude: '12.9716',
+      longitude: '77.5946',
     }
   });
 
@@ -37,14 +40,18 @@ export const DonationCamps: React.FC = () => {
 
   const onCampSubmit = async (values: any) => {
     try {
+      const startIso = new Date(`${values.startDate}T09:00:00`).toISOString();
+      const endIso = new Date(`${values.endDate}T23:59:59`).toISOString();
       await createCamp({
         name: values.name,
+        organizer: values.organizer || user?.bloodBankProfile?.name || user?.fullName,
         location: values.location,
-        startDate: new Date(values.startDate).toISOString(),
-        endDate: new Date(values.endDate).toISOString(),
-        bloodBankId: values.bloodBankId,
-        latitude: Number(values.latitude) || 0,
-        longitude: Number(values.longitude) || 0,
+        city: values.city,
+        startDate: startIso,
+        endDate: endIso,
+        bloodBankId: values.bloodBankId || user?.bloodBankProfile?.id || '',
+        latitude: Number(values.latitude) || 12.9716,
+        longitude: Number(values.longitude) || 77.5946,
       });
       setIsAddOpen(false);
       resetCamp();
@@ -92,7 +99,11 @@ export const DonationCamps: React.FC = () => {
           </div>
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-white font-display">Blood Donation Camps</h2>
-            <p className="text-xs text-slate-400">Browse nearby campaigns, register to donate, or sign up as a volunteer helper</p>
+            <p className="text-xs text-slate-400">
+              {isAdmin
+                ? 'Host and manage blood donation drives — published camps reflect immediately in Donor Camps'
+                : 'Browse upcoming blood donation camps, register to donate, or sign up as a volunteer helper'}
+            </p>
             {sync?.lastSyncAt && (
               <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -105,8 +116,8 @@ export const DonationCamps: React.FC = () => {
         </div>
 
         {isAdmin && (
-          <Button variant="primary" onClick={() => setIsAddOpen(true)} className="flex items-center gap-2">
-            <Plus className="w-4 h-4" /> Create Camp
+          <Button variant="primary" onClick={() => setIsAddOpen(true)} className="flex items-center gap-2 shadow-lg shadow-rose-600/20">
+            <Plus className="w-4 h-4" /> Host Donation Camp
           </Button>
         )}
       </div>
@@ -144,9 +155,15 @@ export const DonationCamps: React.FC = () => {
                     <>
                       {!camp.externalRegistrationUrl ? (
                         <>
-                          <Button variant="primary" size="sm" onClick={() => handleAttend(camp.id)} className="flex items-center gap-1">
-                            <Sparkles className="w-3.5 h-3.5" /> Attend Camp
-                          </Button>
+                          {attendedCampIds.includes(camp.id) ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Registered to Attend
+                            </span>
+                          ) : (
+                            <Button variant="primary" size="sm" onClick={() => handleAttend(camp.id)} className="flex items-center gap-1">
+                              <Sparkles className="w-3.5 h-3.5" /> Attend Camp
+                            </Button>
+                          )}
                           <Button variant="outline" size="sm" onClick={() => setVolunteerTargetId(camp.id)} className="flex items-center gap-1">
                             <UserPlus className="w-3.5 h-3.5" /> Volunteer
                           </Button>
@@ -187,7 +204,7 @@ export const DonationCamps: React.FC = () => {
             <p className="text-base font-semibold text-white font-display">No Verified Upcoming Donation Camps</p>
             <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
               There are currently no active or upcoming blood donation camps scheduled in this region.
-              Authorized blood banks and hospitals can create new verified camp listings using the "Create Camp" button.
+              Authorized blood banks and hospitals can host new verified camp listings using the "Host Donation Camp" button.
             </p>
             <div className="pt-2">
               <a
@@ -203,29 +220,42 @@ export const DonationCamps: React.FC = () => {
         )}
       </div>
 
-      {/* Create Camp Modal */}
-      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Create Donation Camp">
-        <form onSubmit={handleCamp(onCampSubmit)} className="space-y-5">
+      {/* Host Donation Camp Modal */}
+      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Host Blood Donation Camp">
+        <form onSubmit={handleCamp(onCampSubmit)} className="space-y-4">
           <Input
-            label="Camp Campaign Name"
-            placeholder="e.g. Red Cross Community Blood Drive"
+            label="Camp Campaign Name *"
+            placeholder="e.g. City Central Mega Blood Donation Drive"
             {...regCamp('name', { required: 'Name is required' })}
           />
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Organizing Blood Bank"
+              placeholder="e.g. City Central Blood Bank"
+              {...regCamp('organizer')}
+            />
+            <Input
+              label="City *"
+              placeholder="e.g. Bengaluru"
+              {...regCamp('city', { required: 'City is required' })}
+            />
+          </div>
+
           <Input
-            label="Location Address"
+            label="Venue / Location Address *"
             placeholder="e.g. Town Hall Grounds, JC Road, Bengaluru"
             {...regCamp('location', { required: 'Address is required' })}
           />
 
           <div className="grid grid-cols-2 gap-4">
             <Input
-              label="Start Date"
+              label="Start Date *"
               type="date"
               {...regCamp('startDate', { required: 'Start date is required' })}
             />
             <Input
-              label="End Date"
+              label="End Date *"
               type="date"
               {...regCamp('endDate', { required: 'End date is required' })}
             />
@@ -236,21 +266,21 @@ export const DonationCamps: React.FC = () => {
               label="Latitude"
               type="number"
               step="any"
-              placeholder="12.9634"
-              {...regCamp('latitude', { required: 'Latitude coordinate is required' })}
+              placeholder="12.9716"
+              {...regCamp('latitude')}
             />
             <Input
               label="Longitude"
               type="number"
               step="any"
-              placeholder="77.5855"
-              {...regCamp('longitude', { required: 'Longitude coordinate is required' })}
+              placeholder="77.5946"
+              {...regCamp('longitude')}
             />
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
             <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" isLoading={isCreatingCamp}>Register Camp</Button>
+            <Button variant="primary" type="submit" isLoading={isCreatingCamp}>Publish Donation Camp</Button>
           </div>
         </form>
       </Modal>

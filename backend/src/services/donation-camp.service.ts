@@ -56,9 +56,9 @@ export class DonationCampService {
         externalRegistrationUrl: data.externalRegistrationUrl || null,
       });
 
-      // Audit Log
+      // Audit Log (guard against demo-fallback user IDs not persisted in Users table)
       await auditLogRepo.create({
-        user: userId ? { connect: { id: userId } } : undefined,
+        user: userId && !userId.startsWith('demo-') ? { connect: { id: userId } } : undefined,
         action: 'CREATE_DONATION_CAMP',
         details: {
           campId: record.id,

@@ -20,6 +20,8 @@ import {
   Phone,
   Check,
   Download,
+  Megaphone,
+  Sparkles,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
@@ -27,6 +29,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { downloadCertificatePDF } from '../../utils/generateCertificatePDF';
+import { useCamps, getAttendedCampIds } from '../../hooks/useCamps';
 import toast from 'react-hot-toast';
 import {
   useMyAppointments,
@@ -80,6 +83,8 @@ export const DonorDashboard: React.FC = () => {
   const { data: facilities = [], isLoading: isLoadingFacilities } = useRegisteredFacilities();
   const activeFacilities = facilities.length > 0 ? facilities : DEFAULT_DEMO_FACILITIES;
   const updateAvailabilityMutation = useUpdateDonorAvailability();
+  const { data: camps = [], registerDonor: registerCampDonor } = useCamps();
+  const attendedCampIds = getAttendedCampIds();
 
   const { data, isLoading } = useDonorDashboardData(user?.id);
 
@@ -97,9 +102,9 @@ export const DonorDashboard: React.FC = () => {
       icon: <ClipboardCheck className="w-5 h-5" />,
     },
     {
-      label: 'Find Donation Camps',
+      label: 'Camps',
       action: () => navigate('/camps'),
-      desc: 'Browse scheduled blood drives and community donation camps.',
+      desc: 'Browse scheduled blood drives and blood bank donation camps.',
       icon: <Search className="w-5 h-5" />,
     },
     {
@@ -716,6 +721,102 @@ export const DonorDashboard: React.FC = () => {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* 6.5. Blood Donation Camps Section (Synced with Blood Bank Host Camp) */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-bold text-white font-display flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-rose-500" />
+              {lang === 'kn' ? 'ರಕ್ತದಾನ ಶಿಬಿರಗಳು' : 'Camps (Hosted Blood Donation Drives)'}
+            </h3>
+            <p className="text-xs text-slate-400">
+              Upcoming blood donation camps hosted by licensed blood banks
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => navigate('/camps')}
+            className="text-xs flex items-center gap-1"
+          >
+            View All Camps ({camps.length})
+          </Button>
+        </div>
+
+        {camps.length === 0 ? (
+          <div className="p-8 rounded-2xl border border-slate-800 bg-slate-900/30 text-center space-y-2">
+            <Megaphone className="w-8 h-8 text-slate-600 mx-auto" />
+            <p className="text-sm font-semibold text-slate-300">No Upcoming Donation Camps</p>
+            <p className="text-xs text-slate-500">
+              When blood banks host a new blood donation camp, it will appear here in real time.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {camps.slice(0, 4).map((camp) => {
+              const now = new Date();
+              const isOngoing = new Date(camp.startDate) <= now && new Date(camp.endDate) >= now;
+              const isAttending = attendedCampIds.includes(camp.id);
+
+              return (
+                <div
+                  key={camp.id}
+                  className="p-5 rounded-2xl border border-slate-800 bg-slate-900/40 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-4 hover:border-slate-700 transition-all"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-bold text-white text-sm">{camp.name}</h4>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isOngoing
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                            : 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                        }`}
+                      >
+                        {isOngoing ? 'Ongoing' : 'Upcoming'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      {camp.location}
+                    </p>
+                    <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      {new Date(camp.startDate).toLocaleDateString()} - {new Date(camp.endDate).toLocaleDateString()}
+                    </p>
+                    <span className="block text-[10px] font-bold text-rose-400 uppercase tracking-wider">
+                      Hosted by: {camp.bloodBankName || 'Authorized Blood Bank'}
+                    </span>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                    {isAttending ? (
+                      <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Registered to Attend
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => registerCampDonor(camp.id)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 transition-colors flex items-center gap-1.5 shadow-md shadow-rose-600/20 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" /> Attend Camp
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => navigate('/camps')}
+                      className="text-[11px] font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
+                    >
+                      Details &rarr;
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
