@@ -1060,10 +1060,17 @@ export const useBookAppointment = () => {
       appointmentDate: string;
       timeSlot: string;
       notes?: string;
+      facilityMeta?: {
+        name?: string;
+        address?: string;
+        city?: string;
+        phone?: string;
+      };
     }) => {
+      const { facilityMeta, ...apiPayload } = payload;
       let resData: any = null;
       try {
-        const res = await apiClient.post('/appointments', payload);
+        const res = await apiClient.post('/appointments', apiPayload);
         resData = res.data;
       } catch (err: any) {
         // If network failed, proceed with local sync so user is not blocked
@@ -1072,12 +1079,19 @@ export const useBookAppointment = () => {
       // Sync into local appointments cache so Hospital, Blood Bank, and Donor see it immediately
       try {
         const cached = JSON.parse(localStorage.getItem('ll_cached_appointments') || '[]');
-        const facility = DEFAULT_DEMO_FACILITIES.find((f) => f.id === payload.facilityId) || {
+        const matchedDemo = DEFAULT_DEMO_FACILITIES.find((f) => f.id === payload.facilityId);
+        const facility = matchedDemo || {
           id: payload.facilityId,
-          name: payload.facilityType === 'HOSPITAL' ? 'Apollo Hospital Specialities' : 'City Central Blood Bank',
-          city: 'Bengaluru',
-          phone: payload.facilityType === 'HOSPITAL' ? '+918877665544' : '+919988776655',
-          address: payload.facilityType === 'HOSPITAL' ? 'Bannerghatta Road, Bengaluru' : 'Vyalikaval, Bengaluru',
+          name:
+            facilityMeta?.name ||
+            (payload.facilityType === 'HOSPITAL' ? 'Apollo Hospital Specialities' : 'City Central Blood Bank'),
+          city: facilityMeta?.city || 'Bengaluru',
+          phone:
+            facilityMeta?.phone ||
+            (payload.facilityType === 'HOSPITAL' ? '+918877665544' : '+919988776655'),
+          address:
+            facilityMeta?.address ||
+            (payload.facilityType === 'HOSPITAL' ? 'Bannerghatta Road, Bengaluru' : 'Vyalikaval, Bengaluru'),
           facilityType: payload.facilityType,
           licenseNumber: payload.facilityType === 'HOSPITAL' ? 'HOSP-99887-KAR' : 'BB-12345-KAR',
           latitude: 12.8962,

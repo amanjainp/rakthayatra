@@ -1,5 +1,5 @@
 import { useNotifications } from '../src/hooks/useNotifications';
-import { useMapsLocations } from '../src/hooks/useMapsLocations';
+import { useMapsLocations, getNearbyFallbackMarkers } from '../src/hooks/useMapsLocations';
 
 // Mock Tanstack React Query hooks
 jest.mock('@tanstack/react-query', () => ({
@@ -56,5 +56,19 @@ describe('Maps & Notifications Custom Hooks Tests', () => {
   it('should retrieve geocoded maps markers lists', () => {
     const maps = useMapsLocations({ latitude: 28.61, longitude: 77.20 }, 25);
     expect(maps).toHaveProperty('data');
+  });
+
+  it('should resolve nearby Mysuru markers within 25km for Mysuru GPS coordinates', () => {
+    const markers = getNearbyFallbackMarkers({ latitude: 12.3519, longitude: 76.6115 }, 25);
+    expect(markers.length).toBeGreaterThan(0);
+    expect(markers.some((m) => m.name.includes('Mysuru'))).toBe(true);
+    expect(markers.every((m) => (m.distanceKm ?? 0) <= 25)).toBe(true);
+  });
+
+  it('should synthesize nearby regional markers when outside known hubs', () => {
+    const markers = getNearbyFallbackMarkers({ latitude: 19.076, longitude: 72.8777 }, 25);
+    expect(markers.length).toBeGreaterThan(0);
+    expect(markers.some((m) => m.type === 'BLOOD_BANK')).toBe(true);
+    expect(markers.every((m) => (m.distanceKm ?? 0) <= 25)).toBe(true);
   });
 });

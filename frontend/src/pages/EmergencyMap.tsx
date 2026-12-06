@@ -44,6 +44,28 @@ const GOOGLE_MAPS_DARK_THEME: any[] = [
   { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#475569' }] },
 ];
 
+// Instant client-side landmark resolution so HUD never shows stale "Connaught Place" during cold starts
+const resolveInstantAddress = (lat: number, lng: number, isUserLocated: boolean): string => {
+  if (Math.abs(lat - 28.6139) < 0.2 && Math.abs(lng - 77.209) < 0.2) {
+    return isUserLocated ? 'Connaught Place, New Delhi' : 'Default Location: Connaught Place, New Delhi';
+  }
+  if (Math.abs(lat - 12.9716) < 0.2 && Math.abs(lng - 77.5946) < 0.2) {
+    return 'Bengaluru, Karnataka';
+  }
+  if (Math.abs(lat - 12.5292) < 0.15 && Math.abs(lng - 76.8953) < 0.15) {
+    return 'Mandya, Karnataka';
+  }
+  if (Math.abs(lat - 12.316) < 0.2 && Math.abs(lng - 76.652) < 0.2) {
+    return 'Mysuru, Karnataka';
+  }
+  if (Math.abs(lat - 12.7184) < 0.15 && Math.abs(lng - 77.2809) < 0.15) {
+    return 'Ramanagara, Karnataka';
+  }
+  return isUserLocated
+    ? `Live Location (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`
+    : `Default Location (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`;
+};
+
 // Safe helper to read client environmental variables across both Vite and Jest
 const getClientApiKey = (): string => {
   try {
@@ -89,6 +111,11 @@ export const EmergencyMap: React.FC = () => {
         appointmentDate,
         timeSlot,
         notes: appointmentNotes.trim() || undefined,
+        facilityMeta: {
+          name: bookingFacility.name,
+          address: bookingFacility.address,
+          phone: bookingFacility.contact,
+        },
       });
       setIsBookModalOpen(false);
       setAppointmentNotes('');
@@ -117,6 +144,7 @@ export const EmergencyMap: React.FC = () => {
   const isLocatingRef = useRef(false);
   const hasUserLocationRef = useRef(false);
   const activeRequestIdRef = useRef(0);
+  const geocodeRequestIdRef = useRef(0);
   const googleMapRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
@@ -178,9 +206,14 @@ export const EmergencyMap: React.FC = () => {
     }
   }, [resolvedApiKey]);
 
-  // 2. Reverse Geocoding Lookup for Active Center
+  // 2. Reverse Geocoding Lookup for Active Center (with instant local resolution + stale-response protection)
   useEffect(() => {
     let isMounted = true;
+    const reqId = ++geocodeRequestIdRef.current;
+
+    // Immediately sync HUD label with current coordinates so stale city names never linger
+    setAddress(resolveInstantAddress(center.latitude, center.longitude, hasUserLocation));
+
     const fetchAddress = async () => {
       try {
         const res = await apiClient.get('/requests/reverse-geocode', {
@@ -188,14 +221,37 @@ export const EmergencyMap: React.FC = () => {
             latitude: center.latitude,
             longitude: center.longitude,
           },
+          timeout: 6000,
         });
-        if (isMounted && res.data?.data?.address) {
+        if (isMounted && geocodeRequestIdRef.current === reqId && res.data?.data?.address) {
           const rawAddress = res.data.data.address;
           setAddress(hasUserLocation ? rawAddress : `Default Location: ${rawAddress}`);
+          return;
         }
-      } catch (err) {
-        if (isMounted) {
-          setAddress(`Coordinates (${center.latitude.toFixed(4)}°, ${center.longitude.toFixed(4)}°)`);
+      } catch {
+        // Backend cold-starting or offline; fall back to instant label / browser Nominatim
+      }
+
+      if (hasUserLocation && typeof fetch === 'function') {
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+          const osmRes = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${center.latitude}&lon=${center.longitude}`,
+            {
+              headers: { Accept: 'application/json' },
+              signal: controller?.signal,
+            }
+          );
+          if (timer) clearTimeout(timer);
+          if (osmRes.ok) {
+            const parsed = await osmRes.json();
+            if (isMounted && geocodeRequestIdRef.current === reqId && parsed?.display_name) {
+              setAddress(parsed.display_name);
+            }
+          }
+        } catch {
+          // Keep resolveInstantAddress label already displayed
         }
       }
     };
@@ -225,6 +281,8 @@ export const EmergencyMap: React.FC = () => {
       setIsLocating(false);
       hasUserLocationRef.current = true;
       setHasUserLocation(true);
+      setActiveMarker(null);
+      setAddress(resolveInstantAddress(pos.coords.latitude, pos.coords.longitude, true));
       setCenter({
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
@@ -580,6 +638,49 @@ export const EmergencyMap: React.FC = () => {
                 </div>
               )}
             </div>
+          ) : filteredMarkers.length > 0 ? (
+            <div className="p-3.5 rounded-xl border border-slate-800/80 bg-slate-950/50 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                  Select a Nearby Match
+                </span>
+                <span className="text-[10px] text-slate-500">or click pin on radar</span>
+              </div>
+              <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                {filteredMarkers.map((m) => {
+                  const isEmergency = m.type === 'EMERGENCY_REQUEST';
+                  const isBank = m.type === 'BLOOD_BANK';
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setActiveMarker(m)}
+                      className="w-full text-left p-2.5 rounded-lg border border-slate-800/80 bg-slate-900/50 hover:bg-slate-800/70 hover:border-rose-500/40 transition-all flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isEmergency ? 'bg-rose-500' : isBank ? 'bg-emerald-400' : 'bg-amber-400'
+                            }`}
+                          />
+                          <span className="text-xs font-semibold text-white truncate">{m.name}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 block truncate pl-3.5">
+                          {m.address || m.type.replace('_', ' ')}
+                        </span>
+                      </div>
+                      {m.distanceKm !== undefined && (
+                        <span className="text-[10px] font-mono text-rose-400 shrink-0">
+                          {m.distanceKm.toFixed(1)} km
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
             <div className="p-5 rounded-xl border border-dashed border-slate-800/80 bg-slate-950/40 text-center space-y-1.5">
               <MapPin className="w-5 h-5 text-slate-600 mx-auto" />
@@ -627,6 +728,8 @@ export const EmergencyMap: React.FC = () => {
 
                         return (
                           <g key={marker.id} className="cursor-pointer group" onClick={() => setActiveMarker(marker)}>
+                            <title>{marker.name}</title>
+                            <circle cx={marker.x} cy={marker.y} r="13" fill="transparent" />
                             {isSelected && (
                               <circle cx={marker.x} cy={marker.y} r="10" fill={color} fillOpacity="0.3" className="animate-pulse" />
                             )}
@@ -639,16 +742,19 @@ export const EmergencyMap: React.FC = () => {
                               strokeWidth="1.2"
                               className={isEmergency ? 'animate-pulse' : ''}
                             />
-                            {/* Hover Tooltip Label */}
+                            {/* Tooltip Label (always visible when selected or hovered) */}
                             <text
-                              x={marker.x + 8}
-                              y={marker.y + 4}
+                              x={marker.x > 290 ? marker.x - 8 : marker.x + 8}
+                              y={marker.y + 3}
+                              textAnchor={marker.x > 290 ? 'end' : 'start'}
                               fill="#f8fafc"
-                              fontSize="9"
+                              fontSize="8.5"
                               fontWeight="600"
-                              className="opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none drop-shadow"
+                              className={`${
+                                isSelected ? 'opacity-100' : 'opacity-75 group-hover:opacity-100'
+                              } transition-opacity pointer-events-none drop-shadow`}
                             >
-                              {marker.name}
+                              {marker.name.length > 26 ? `${marker.name.slice(0, 24)}...` : marker.name}
                             </text>
                           </g>
                         );
@@ -840,23 +946,38 @@ export const EmergencyMap: React.FC = () => {
   );
 };
 
-// Helper to plot latitude/longitude offsets inside 400x300 canvas grid with dispersion
+// Helper to plot latitude/longitude offsets inside 400x300 canvas grid with dispersion & ring clamping
 function filteredInventoryCoords(markers: MapMarker[], center: { latitude: number; longitude: number }, radius: number) {
-  const scale = 130 / radius; // map radius limit to max ring radius (130px)
+  const safeRadius = Math.max(radius, 1);
+  const scale = 130 / safeRadius; // map radius limit to max ring radius (130px)
+  const cosLat = Math.max(Math.cos((center.latitude * Math.PI) / 180), 0.2);
 
-  // 1. Calculate raw offsets
+  // 1. Calculate raw offsets and keep markers bounded inside the radar rings
   const rawPlotted = markers.map((m) => {
     const latDiff = m.latitude - center.latitude;
     const lngDiff = m.longitude - center.longitude;
 
-    // Convert degrees offset to approximate km (1 deg ~ 111km)
-    const yOffset = latDiff * 111 * scale;
-    const xOffset = lngDiff * 111 * scale;
+    // Convert degrees offset to approximate km (1 deg lat ~ 111km, 1 deg lng ~ 111 * cos(lat) km)
+    const yOffset = latDiff * 111.32 * scale;
+    const xOffset = lngDiff * 111.32 * cosLat * scale;
+
+    let px = 200 + xOffset;
+    let py = 150 - yOffset;
+
+    // Clamp radial distance to outer ring (122px) so markers are always visible inside the SVG viewport
+    const dx = px - 200;
+    const dy = py - 150;
+    const radialPx = Math.sqrt(dx * dx + dy * dy);
+    if (radialPx > 122) {
+      const clampRatio = 122 / radialPx;
+      px = 200 + dx * clampRatio;
+      py = 150 + dy * clampRatio;
+    }
 
     return {
       ...m,
-      x: 200 + xOffset,
-      y: 150 - yOffset,
+      x: px,
+      y: py,
     };
   });
 
@@ -868,13 +989,13 @@ function filteredInventoryCoords(markers: MapMarker[], center: { latitude: numbe
     let currentX = marker.x;
     let currentY = marker.y;
     let angle = 0;
-    let step = 15; // starting pixel offset distance
+    let step = 16; // starting pixel offset distance
     let iterations = 0;
 
     const conflicts = () => {
       // Prevent overlapping directly on the center radar target (200, 150)
       const distToCenter = Math.sqrt(Math.pow(currentX - 200, 2) + Math.pow(currentY - 150, 2));
-      if (distToCenter < 12) return true;
+      if (distToCenter < 14) return true;
 
       // Prevent overlapping with already placed markers
       return dispersed.some((d) => {
@@ -886,6 +1007,14 @@ function filteredInventoryCoords(markers: MapMarker[], center: { latitude: numbe
     while (conflicts() && iterations < 32) {
       currentX = marker.x + Math.cos(angle) * step;
       currentY = marker.y + Math.sin(angle) * step;
+      // Keep dispersed point inside outer radar ring (124px)
+      const dx = currentX - 200;
+      const dy = currentY - 150;
+      const r = Math.sqrt(dx * dx + dy * dy);
+      if (r > 124) {
+        currentX = 200 + (dx / r) * 124;
+        currentY = 150 + (dy / r) * 124;
+      }
       angle += Math.PI / 4; // check in 8 radial directions
       if (angle >= 2 * Math.PI) {
         angle = 0;
