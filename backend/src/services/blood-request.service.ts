@@ -813,20 +813,24 @@ export class BloodRequestService {
     }
 
     // Fallback: If not found by direct UUID lookup (e.g. demo request ID or non-UUID ticket ref)
+    // Query sequentially in explicit priority order so newer unrelated requests never shadow target requisitions
     if (!request) {
-      request = await prisma.bloodRequest.findFirst({
-        where: {
-          OR: [
-            { targetBloodBankId: bloodBank.id, locationName: { contains: 'Apollo', mode: 'insensitive' } },
-            { locationName: { contains: 'Apollo', mode: 'insensitive' } },
-            { targetBloodBankId: bloodBank.id, status: RequestStatus.PENDING },
-            { targetBloodBankId: bloodBank.id },
-            { status: RequestStatus.PENDING },
-          ],
-        },
-        orderBy: { createdAt: 'desc' },
-        include: { requester: true },
-      });
+      const priorityFilters = [
+        { targetBloodBankId: bloodBank.id, status: RequestStatus.PENDING },
+        { targetBloodBankId: bloodBank.id, locationName: { contains: 'Apollo', mode: 'insensitive' as const } },
+        { locationName: { contains: 'Apollo', mode: 'insensitive' as const }, status: RequestStatus.PENDING },
+        { locationName: { contains: 'Apollo', mode: 'insensitive' as const } },
+        { targetBloodBankId: bloodBank.id },
+        { status: RequestStatus.PENDING },
+      ];
+      for (const where of priorityFilters) {
+        request = await prisma.bloodRequest.findFirst({
+          where,
+          orderBy: { createdAt: 'desc' },
+          include: { requester: true },
+        });
+        if (request) break;
+      }
     }
 
     // If still no request exists in DB, ensure demo requisition is seeded

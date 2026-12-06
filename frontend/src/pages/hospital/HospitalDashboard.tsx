@@ -17,6 +17,7 @@ import {
   UserCheck,
   XCircle,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
@@ -35,7 +36,7 @@ import {
 export const HospitalDashboard: React.FC = () => {
 
   // Real database hooks
-  const { data: requisitions = [], isLoading: isReqLoading } = useHospitalRequisitions();
+  const { data: requisitions = [], isLoading: isReqLoading, isFetching: isReqFetching, refetch: refetchRequisitions } = useHospitalRequisitions();
   const { data: bloodBanks = [] } = useRegisteredFacilities('BLOOD_BANK');
   const { data: appointments = [], isLoading: isLoadingAppointments } = useMyAppointments();
   const createRequisition = useCreateHospitalRequisition();
@@ -258,7 +259,19 @@ export const HospitalDashboard: React.FC = () => {
               Live hospital blood orders sent directly to registered blood banks
             </p>
           </div>
-          <span className="text-xs text-slate-500">Auto-synced via real-time DB</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500">Auto-synced via real-time DB</span>
+            <button
+              type="button"
+              onClick={() => refetchRequisitions()}
+              disabled={isReqFetching}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white bg-slate-900 border border-slate-800 hover:border-slate-700 transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Force sync requisition ledger from database"
+            >
+              <RefreshCw className={`w-3 h-3 ${isReqFetching ? 'animate-spin text-rose-400' : 'text-emerald-400'}`} />
+              {isReqFetching ? 'Syncing...' : 'Sync DB'}
+            </button>
+          </div>
         </div>
 
         {isReqLoading && requisitions.length === 0 ? (

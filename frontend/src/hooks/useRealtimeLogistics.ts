@@ -1,7 +1,159 @@
-import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../services/api';
 import toast from 'react-hot-toast';
+
+const PENDING_REQ_OPS_KEY = 'll_pending_requisition_ops';
+
+type PendingRequisitionOp =
+  | {
+      id: string;
+      type: 'CREATE';
+      localId: string;
+      payload: {
+        targetBloodBankId: string;
+        bloodGroup: string;
+        unitsRequired: number;
+        urgency?: 'NORMAL' | 'EMERGENCY';
+        message?: string;
+      };
+    }
+  | {
+      id: string;
+      type: 'PROCESS';
+      payload: {
+        requestId: string;
+        action: 'ACCEPT' | 'DECLINE';
+        allocatedUnits?: number;
+        responseNotes?: string;
+      };
+    };
+
+const getPendingReqOps = (): PendingRequisitionOp[] => {
+  try {
+    const raw = localStorage.getItem(PENDING_REQ_OPS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const enqueuePendingReqOp = (op: PendingRequisitionOp) => {
+  try {
+    const ops = getPendingReqOps().filter((o) => o.id !== op.id);
+    ops.push(op);
+    localStorage.setItem(PENDING_REQ_OPS_KEY, JSON.stringify(ops));
+  } catch {}
+};
+
+let isFlushingReqOps = false;
+const flushPendingReqOps = async (queryClient?: any): Promise<void> => {
+  if (isFlushingReqOps) return;
+  const ops = getPendingReqOps();
+  if (ops.length === 0) return;
+
+  isFlushingReqOps = true;
+  try {
+    const remaining: PendingRequisitionOp[] = [];
+    let syncedAny = false;
+
+    for (const op of ops) {
+      try {
+        if (op.type === 'CREATE') {
+          const res = await apiClient.post('/requests/hospital-requisition', op.payload, { timeout: 25000 });
+          if (res.data?.data?.id) {
+            const serverId = res.data.data.id;
+            try {
+              const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
+              const updated = cached.map((item: any) =>
+                item.id === op.localId ? { ...item, ...res.data.data, id: serverId } : item
+              );
+              localStorage.setItem('ll_cached_requisitions', JSON.stringify(updated));
+            } catch {}
+          }
+          syncedAny = true;
+        } else if (op.type === 'PROCESS') {
+          const res = await apiClient.post(
+            `/requests/${op.payload.requestId}/process-requisition`,
+            {
+              action: op.payload.action,
+              allocatedUnits: op.payload.allocatedUnits,
+              responseNotes: op.payload.responseNotes,
+            },
+            { timeout: 25000 }
+          );
+          if (res.data?.data) {
+            const serverReq = res.data.data;
+            try {
+              const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
+              const refreshed = cached.map((r: any) =>
+                r.id === op.payload.requestId || r.id === serverReq.id
+                  ? { ...r, ...serverReq, id: serverReq.id }
+                  : r
+              );
+              localStorage.setItem('ll_cached_requisitions', JSON.stringify(refreshed));
+            } catch {}
+          }
+          syncedAny = true;
+        }
+      } catch {
+        remaining.push(op);
+      }
+    }
+
+    try {
+      localStorage.setItem(PENDING_REQ_OPS_KEY, JSON.stringify(remaining));
+    } catch {}
+
+    if (syncedAny && queryClient) {
+      queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
+      queryClient.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
+      window.dispatchEvent(new Event('ll_requisitions_updated'));
+    }
+  } finally {
+    isFlushingReqOps = false;
+  }
+};
+
+const registeredReqClients = new Set<any>();
+let isReqListenersBound = false;
+let reqBroadcastChannel: BroadcastChannel | null = null;
+
+const notifyReqUpdate = () => {
+  try {
+    window.dispatchEvent(new Event('ll_requisitions_updated'));
+    reqBroadcastChannel?.postMessage({ type: 'REQ_SYNC' });
+  } catch {}
+};
+
+const ensureReqSyncListeners = (queryClient: any) => {
+  if (queryClient && typeof queryClient.invalidateQueries === 'function') {
+    registeredReqClients.add(queryClient);
+  }
+  if (typeof window === 'undefined' || isReqListenersBound) return;
+  isReqListenersBound = true;
+
+  const invalidateAll = () => {
+    registeredReqClients.forEach((client) => {
+      try {
+        client.invalidateQueries({ queryKey: ['hospital-requisitions'] });
+        client.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
+      } catch {}
+    });
+  };
+
+  window.addEventListener('storage', (e: StorageEvent) => {
+    if (e.key === 'll_cached_requisitions') invalidateAll();
+  });
+  window.addEventListener('ll_requisitions_updated', invalidateAll);
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      reqBroadcastChannel = new BroadcastChannel('lifelink_logistics_sync');
+      reqBroadcastChannel.onmessage = () => invalidateAll();
+    } catch {}
+  }
+};
 
 const getErrorMessage = (err: any, fallback: string): string => {
   const apiError = err?.response?.data?.error;
@@ -313,30 +465,17 @@ export const DEFAULT_DEMO_INCOMING_REQUISITIONS: IncomingRequisition[] = [
 export const useHospitalRequisitions = () => {
   const queryClient = useQueryClient();
 
-  // Multi-tab real-time sync via storage events and local custom event
-  useEffect(() => {
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'll_cached_requisitions') {
-        queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
-      }
-    };
-    const handleLocalUpdate = () => {
-      queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
-    };
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener('ll_requisitions_updated', handleLocalUpdate);
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('ll_requisitions_updated', handleLocalUpdate);
-    };
-  }, [queryClient]);
+  // Multi-tab / BroadcastChannel real-time sync without requiring React hook dispatcher
+  ensureReqSyncListeners(queryClient);
 
   return useQuery({
     queryKey: ['hospital-requisitions'],
     queryFn: async () => {
+      await flushPendingReqOps(queryClient);
+
       let serverList: HospitalRequisition[] = [];
       try {
-        const res = await apiClient.get('/requests/hospital-requisitions', { timeout: 8000 });
+        const res = await apiClient.get('/requests/hospital-requisitions', { timeout: 25000 });
         serverList = (res.data?.data || []) as HospitalRequisition[];
       } catch {
         // Fallback to local cache if network is cold-starting
@@ -378,24 +517,30 @@ export const useHospitalRequisitions = () => {
 
           if (matchKey) {
             const current = map.get(matchKey)!;
-            // If server item has a terminal/confirmed status (FULFILLED or APPROVED), use server status and data!
-            if (current.status === 'FULFILLED' || current.status === 'APPROVED') {
+            // Always honor confirmed/terminal server state (FULFILLED, APPROVED, or CANCELLED)
+            if (current.status === 'FULFILLED' || current.status === 'APPROVED' || current.status === 'CANCELLED') {
               map.set(matchKey, {
                 ...item,
                 ...current,
                 status: current.status,
-                allocatedUnits: current.allocatedUnits || item.allocatedUnits || 2,
+                allocatedUnits:
+                  current.status === 'CANCELLED'
+                    ? 0
+                    : current.allocatedUnits || item.allocatedUnits || current.unitsRequired || 2,
                 responseNotes: current.responseNotes || item.responseNotes,
                 allocatedBloodBank: current.allocatedBloodBank || item.allocatedBloodBank,
                 targetBloodBank: current.targetBloodBank || item.targetBloodBank,
               });
-            } else if (item.status === 'FULFILLED' || item.status === 'APPROVED') {
-              // If client cache has completed/allocated status, keep it
+            } else if (item.status === 'FULFILLED' || item.status === 'APPROVED' || item.status === 'CANCELLED') {
+              // Keep client-confirmed status while background sync catches up
               map.set(matchKey, {
                 ...current,
                 ...item,
                 status: item.status,
-                allocatedUnits: item.allocatedUnits || current.allocatedUnits || 2,
+                allocatedUnits:
+                  item.status === 'CANCELLED'
+                    ? 0
+                    : item.allocatedUnits || current.allocatedUnits || item.unitsRequired || 2,
                 responseNotes: item.responseNotes || current.responseNotes,
               });
             } else {
@@ -407,13 +552,13 @@ export const useHospitalRequisitions = () => {
         }
       }
 
-      // 3. Guarantee that if an approved/fulfilled requisition exists for Apollo Hospital, any unallocated demo entry is removed
-      const hasApprovedApollo = Array.from(map.values()).some(
+      // 3. Remove any stale unallocated demo entry once a processed/approved order exists
+      const hasProcessedApollo = Array.from(map.values()).some(
         (r) =>
-          (r.status === 'APPROVED' || r.status === 'FULFILLED') &&
+          r.status !== 'PENDING' &&
           (r.locationName?.toLowerCase().includes('apollo') || r.bloodGroup === 'O_POS')
       );
-      if (hasApprovedApollo) {
+      if (hasProcessedApollo) {
         for (const [key, item] of map.entries()) {
           if (key.startsWith('req-demo-') && item.status === 'PENDING') {
             map.delete(key);
@@ -441,7 +586,8 @@ export const useHospitalRequisitions = () => {
       } catch {}
       return DEFAULT_DEMO_REQUISITIONS;
     },
-    refetchInterval: 2500, // Rapid background sync every 2.5s
+    refetchInterval: 3000, // Rapid background sync every 3s
+    refetchOnWindowFocus: true,
   });
 };
 
@@ -532,31 +678,41 @@ export const useCreateHospitalRequisition = () => {
         // Ignore cache storage errors
       }
 
-      // 2. Dispatch to backend API with fast cutoff so server is updated
+      // 2. Dispatch to backend API with Render cold-start tolerance + auto-retry queue
+      const localId = newReq.id;
       try {
-        const res = await apiClient.post('/requests/hospital-requisition', payload, { timeout: 6000 });
+        const res = await apiClient.post('/requests/hospital-requisition', payload, { timeout: 45000 });
         if (res.data?.data?.id) {
           const serverId = res.data.data.id;
           newReq.id = serverId;
           try {
             const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
             const updated = cached.map((item: any) =>
-              item.id === newReq.id || item.id.startsWith('req-') ? { ...item, id: serverId } : item
+              item.id === localId ? { ...item, ...res.data.data, id: serverId } : item
             );
             localStorage.setItem('ll_cached_requisitions', JSON.stringify(updated));
           } catch { }
         }
-        return res.data;
+        return { ...res.data, syncedToServer: true };
       } catch (err: any) {
-        // If network timed out or cold-starting, optimistic local sync succeeds so user is never blocked
-        return { success: true, data: newReq };
+        enqueuePendingReqOp({
+          id: `create-${localId}`,
+          type: 'CREATE',
+          localId,
+          payload,
+        });
+        return { success: true, data: newReq, syncedToServer: false };
       }
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
-      window.dispatchEvent(new Event('ll_requisitions_updated'));
-      toast.success('Requisition raised to blood bank successfully!');
+      notifyReqUpdate();
+      if (data?.syncedToServer === false) {
+        toast('Requisition saved locally — syncing to cloud DB as server wakes up...', { icon: '⏳' });
+      } else {
+        toast.success('Requisition raised to blood bank successfully!');
+      }
     },
     onError: (err: any) => {
       toast.error(getErrorMessage(err, 'Failed to raise blood requisition'));
@@ -625,30 +781,17 @@ export const useDeleteHospitalRequisition = () => {
 export const useIncomingBloodBankRequisitions = () => {
   const queryClient = useQueryClient();
 
-  // Multi-tab real-time sync via storage events and local custom event
-  useEffect(() => {
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'll_cached_requisitions') {
-        queryClient.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
-      }
-    };
-    const handleLocalUpdate = () => {
-      queryClient.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
-    };
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener('ll_requisitions_updated', handleLocalUpdate);
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('ll_requisitions_updated', handleLocalUpdate);
-    };
-  }, [queryClient]);
+  // Multi-tab / BroadcastChannel real-time sync without requiring React hook dispatcher
+  ensureReqSyncListeners(queryClient);
 
   return useQuery({
     queryKey: ['bloodbank-incoming-requisitions'],
     queryFn: async () => {
+      await flushPendingReqOps(queryClient);
+
       let serverList: IncomingRequisition[] = [];
       try {
-        const res = await apiClient.get('/requests/bloodbank-incoming', { timeout: 8000 });
+        const res = await apiClient.get('/requests/bloodbank-incoming', { timeout: 25000 });
         serverList = (res.data?.data || []) as IncomingRequisition[];
       } catch {
         // Fallback to local cache if network is cold-starting
@@ -734,13 +877,13 @@ export const useIncomingBloodBankRequisitions = () => {
         }
       }
 
-      // 3. Guarantee that if an approved/fulfilled requisition exists for Apollo Hospital, any unallocated demo entry is removed
-      const hasApprovedApollo = Array.from(map.values()).some(
+      // 3. Remove any stale unallocated demo entry once a processed/approved order exists
+      const hasProcessedApollo = Array.from(map.values()).some(
         (r) =>
-          (r.status === 'APPROVED' || r.status === 'FULFILLED') &&
+          r.status !== 'PENDING' &&
           (r.locationName?.toLowerCase().includes('apollo') || r.bloodGroup === 'O_POS')
       );
-      if (hasApprovedApollo) {
+      if (hasProcessedApollo) {
         for (const [key, item] of map.entries()) {
           if (key.startsWith('req-demo-') && item.status === 'PENDING') {
             map.delete(key);
@@ -904,7 +1047,7 @@ export const useProcessRequisition = () => {
         // Ignore cache storage errors
       }
 
-      // 2. Dispatch to backend API
+      // 2. Dispatch to backend API with Render cold-start tolerance + auto-retry queue
       try {
         const res = await apiClient.post(
           `/requests/${payload.requestId}/process-requisition`,
@@ -913,7 +1056,7 @@ export const useProcessRequisition = () => {
             allocatedUnits: payload.allocatedUnits,
             responseNotes: payload.responseNotes,
           },
-          { timeout: 6000 }
+          { timeout: 45000 }
         );
 
         if (res.data?.data) {
@@ -921,7 +1064,7 @@ export const useProcessRequisition = () => {
           try {
             const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
             const refreshed = cached.map((r: any) =>
-              r.id === payload.requestId || r.id === serverReq.id
+              r.id === payload.requestId || r.id === serverReq.id || (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-'))
                 ? { ...r, ...serverReq, id: serverReq.id }
                 : r
             );
@@ -929,17 +1072,24 @@ export const useProcessRequisition = () => {
           } catch { }
         }
 
-        return res.data;
+        return { ...res.data, syncedToServer: true };
       } catch {
-        return { success: true };
+        enqueuePendingReqOp({
+          id: `process-${payload.requestId}`,
+          type: 'PROCESS',
+          payload,
+        });
+        return { success: true, syncedToServer: false };
       }
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (data: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
-      window.dispatchEvent(new Event('ll_requisitions_updated'));
-      if (variables.action === 'ACCEPT') {
+      notifyReqUpdate();
+      if (data?.syncedToServer === false) {
+        toast('Updated locally — syncing allocation to cloud DB as server wakes up...', { icon: '⏳' });
+      } else if (variables.action === 'ACCEPT') {
         toast.success('Requisition accepted and units allocated to hospital!');
       } else {
         toast('Requisition declined.', { icon: 'ℹ️' });
