@@ -30,6 +30,62 @@ export interface CampSyncMetadata {
 
 const CAMPS_CACHE_KEY = 'll_cached_camps';
 const ATTENDED_CAMPS_KEY = 'll_attended_camps';
+const PENDING_CAMP_OPS_KEY = 'll_pending_camp_ops';
+
+const getPendingCampOps = (): any[] => {
+  try {
+    const raw = localStorage.getItem(PENDING_CAMP_OPS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const enqueuePendingCampOp = (op: any) => {
+  try {
+    const ops = getPendingCampOps().filter((o) => o.localId !== op.localId);
+    ops.push(op);
+    localStorage.setItem(PENDING_CAMP_OPS_KEY, JSON.stringify(ops));
+  } catch {}
+};
+
+let isFlushingCampOps = false;
+const flushPendingCampOps = async (queryClient?: any) => {
+  if (isFlushingCampOps) return;
+  const ops = getPendingCampOps();
+  if (ops.length === 0) return;
+
+  isFlushingCampOps = true;
+  try {
+    const remaining: any[] = [];
+    let syncedAny = false;
+    for (const op of ops) {
+      try {
+        const res = await apiClient.post('/camps', op.payload, { timeout: 25000 });
+        const serverCamp = res?.data?.data?.camp;
+        if (serverCamp?.id) {
+          const normalized = normalizeCamp(serverCamp);
+          saveCachedCamps(
+            getCachedCamps().map((c) => (c.id === op.localId ? normalized : c))
+          );
+        }
+        syncedAny = true;
+      } catch {
+        remaining.push(op);
+      }
+    }
+    try {
+      localStorage.setItem(PENDING_CAMP_OPS_KEY, JSON.stringify(remaining));
+    } catch {}
+    if (syncedAny && queryClient) {
+      queryClient.invalidateQueries({ queryKey: ['camps'] });
+      notifyCampsUpdate();
+    }
+  } finally {
+    isFlushingCampOps = false;
+  }
+};
 
 const getCachedCamps = (): DonationCampItem[] => {
   try {
@@ -95,6 +151,14 @@ const normalizeCamp = (item: any): DonationCampItem => ({
 
 const registeredCampClients = new Set<any>();
 let isCampListenersBound = false;
+let campsBroadcastChannel: BroadcastChannel | null = null;
+
+const notifyCampsUpdate = () => {
+  try {
+    window.dispatchEvent(new Event('ll_camps_updated'));
+    campsBroadcastChannel?.postMessage({ type: 'CAMP_SYNC' });
+  } catch {}
+};
 
 const ensureCampSyncListeners = (queryClient: any) => {
   if (queryClient && typeof queryClient.invalidateQueries === 'function') {
@@ -117,6 +181,13 @@ const ensureCampSyncListeners = (queryClient: any) => {
     }
   });
   window.addEventListener('ll_camps_updated', invalidateAll);
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      campsBroadcastChannel = new BroadcastChannel('lifelink_camps_sync');
+      campsBroadcastChannel.onmessage = () => invalidateAll();
+    } catch {}
+  }
 };
 
 export const useCamps = (options?: { city?: string }) => {
@@ -128,13 +199,16 @@ export const useCamps = (options?: { city?: string }) => {
   const query = useQuery({
     queryKey: ['camps', options?.city],
     queryFn: async () => {
+      await flushPendingCampOps(queryClient);
+
       const cached = getCachedCamps().filter(isActiveCamp);
       let syncMetadata: CampSyncMetadata | null = null;
       let serverItems: DonationCampItem[] = [];
 
       try {
-        const params = options?.city ? { city: options.city } : {};
-        const res = await apiClient.get('/camps', { params, timeout: 10000 }).catch(() => null);
+        const params: any = { limit: 50 };
+        if (options?.city) params.city = options.city;
+        const res = await apiClient.get('/camps', { params, timeout: 25000 }).catch(() => null);
         syncMetadata = res?.data?.data?.sync || null;
 
         const rawItems = res?.data?.data?.items || res?.data?.data;
@@ -245,11 +319,11 @@ export const useCamps = (options?: { city?: string }) => {
         const list = Array.isArray(old) ? old : [];
         return [optimisticCamp, ...list];
       });
-      window.dispatchEvent(new Event('ll_camps_updated'));
+      notifyCampsUpdate();
 
       // 2. Persist to backend API so cross-browser donor sessions see it in real time
       try {
-        const res = await apiClient.post('/camps', payload, { timeout: 10000 });
+        const res = await apiClient.post('/camps', payload, { timeout: 45000 });
         const serverCamp = res?.data?.data?.camp;
         if (serverCamp && serverCamp.id) {
           const normalizedServer = normalizeCamp(serverCamp);
@@ -258,16 +332,24 @@ export const useCamps = (options?: { city?: string }) => {
           );
           saveCachedCamps(refreshedCache);
         }
-        return res.data;
+        return { ...res.data, syncedToServer: true };
       } catch {
-        // Optimistic cache keeps camp visible while backend finishes cold start
-        return { success: true, data: { camp: optimisticCamp } };
+        // Queue for background sync once backend finishes waking up
+        enqueuePendingCampOp({
+          localId: optimisticCamp.id,
+          payload,
+        });
+        return { success: true, data: { camp: optimisticCamp }, syncedToServer: false };
       }
     },
-    onSuccess: () => {
+    onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ['camps'] });
-      window.dispatchEvent(new Event('ll_camps_updated'));
-      toast.success('Blood donation camp hosted & published to donors!');
+      notifyCampsUpdate();
+      if (data?.syncedToServer === false) {
+        toast('Camp published locally — syncing to cloud DB as server wakes up...', { icon: '⏳' });
+      } else {
+        toast.success('Blood donation camp hosted & published to donors!');
+      }
     },
     onError: (err: any) => {
       const msg =

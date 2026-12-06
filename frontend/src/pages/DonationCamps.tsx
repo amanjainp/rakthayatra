@@ -1,59 +1,147 @@
 import React, { useState } from 'react';
 import { useCamps, getAttendedCampIds } from '../hooks/useCamps';
 import { useAuth } from '../hooks/useAuth';
-import { Calendar, Plus, MapPin, Sparkles, Megaphone, UserPlus, Users, CheckCircle2 } from 'lucide-react';
+import {
+  Calendar,
+  Plus,
+  MapPin,
+  Sparkles,
+  Megaphone,
+  UserPlus,
+  Users,
+  CheckCircle2,
+  Map as MapIcon,
+  ExternalLink,
+} from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
+import { LocationMapPicker, forwardGeocodeAddress, SelectedMapLocation } from '../components/LocationMapPicker';
 import { useForm } from 'react-hook-form';
+import toast from 'react-hot-toast';
 
 export const DonationCamps: React.FC = () => {
   const { user } = useAuth();
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isMapOpen, setIsMapOpen] = useState(false);
+  const [isGeocodingSubmit, setIsGeocodingSubmit] = useState(false);
   const [volunteerTargetId, setVolunteerTargetId] = useState<string | null>(null);
 
-  const { data: camps = [], sync, createCamp, registerDonor, registerVolunteer, associateHospital, isCreatingCamp } = useCamps();
+  const defaultLat = user?.bloodBankProfile?.latitude || 12.9716;
+  const defaultLng = user?.bloodBankProfile?.longitude || 77.5946;
+  const defaultCity = user?.bloodBankProfile?.city || 'Bengaluru';
+
+  const [selectedCoords, setSelectedCoords] = useState<{
+    latitude: number;
+    longitude: number;
+    city: string;
+    pinned: boolean;
+  }>({
+    latitude: defaultLat,
+    longitude: defaultLng,
+    city: defaultCity,
+    pinned: false,
+  });
+
+  const {
+    data: camps = [],
+    sync,
+    createCamp,
+    registerDonor,
+    registerVolunteer,
+    associateHospital,
+    isCreatingCamp,
+  } = useCamps();
   const attendedCampIds = getAttendedCampIds();
 
-  const { register: regCamp, handleSubmit: handleCamp, reset: resetCamp } = useForm({
+  const {
+    register: regCamp,
+    handleSubmit: handleCamp,
+    reset: resetCamp,
+    setValue: setCampValue,
+    watch: watchCamp,
+    formState: { errors: campErrors },
+  } = useForm({
     defaultValues: {
       name: '',
-      organizer: user?.bloodBankProfile?.name || user?.fullName || '',
-      location: '',
-      city: user?.bloodBankProfile?.city || 'Bengaluru',
       startDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
       endDate: new Date(Date.now() + 2 * 86400000).toISOString().split('T')[0],
-      bloodBankId: user?.bloodBankProfile?.id || '',
-      latitude: '12.9716',
-      longitude: '77.5946',
-    }
+      location: '',
+    },
   });
+
+  const watchedLocation = watchCamp('location');
 
   const { register: regVol, handleSubmit: handleVol, reset: resetVol } = useForm({
     defaultValues: {
       name: user?.fullName || '',
       email: user?.email || '',
       phone: '',
-    }
+    },
   });
 
+  const handleOpenHostModal = () => {
+    setSelectedCoords({
+      latitude: user?.bloodBankProfile?.latitude || 12.9716,
+      longitude: user?.bloodBankProfile?.longitude || 77.5946,
+      city: user?.bloodBankProfile?.city || 'Bengaluru',
+      pinned: false,
+    });
+    setIsMapOpen(false);
+    setIsAddOpen(true);
+  };
+
+  const handleMapLocationSelected = (loc: SelectedMapLocation) => {
+    setCampValue('location', loc.address, { shouldValidate: true, shouldDirty: true });
+    setSelectedCoords({
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      city: loc.city || defaultCity,
+      pinned: true,
+    });
+  };
+
   const onCampSubmit = async (values: any) => {
+    const startMs = new Date(`${values.startDate}T00:00:00`).getTime();
+    const endMs = new Date(`${values.endDate}T23:59:59`).getTime();
+    if (startMs > endMs) {
+      toast.error('End date must be on or after the start date.');
+      return;
+    }
+
+    let finalLat = selectedCoords.latitude;
+    let finalLng = selectedCoords.longitude;
+    let finalCity = selectedCoords.city || defaultCity;
+
+    // Automatically geocode typed address via OpenStreetMap if user didn't pin via the map picker
+    if (!selectedCoords.pinned && values.location?.trim()) {
+      setIsGeocodingSubmit(true);
+      const resolved = await forwardGeocodeAddress(values.location);
+      setIsGeocodingSubmit(false);
+      if (resolved) {
+        finalLat = resolved.latitude;
+        finalLng = resolved.longitude;
+        finalCity = resolved.city || finalCity;
+      }
+    }
+
     try {
       const startIso = new Date(`${values.startDate}T09:00:00`).toISOString();
       const endIso = new Date(`${values.endDate}T23:59:59`).toISOString();
       await createCamp({
         name: values.name,
-        organizer: values.organizer || user?.bloodBankProfile?.name || user?.fullName,
+        organizer: user?.bloodBankProfile?.name || user?.fullName || 'City Central Blood Bank',
         location: values.location,
-        city: values.city,
+        city: finalCity,
         startDate: startIso,
         endDate: endIso,
-        bloodBankId: values.bloodBankId || user?.bloodBankProfile?.id || '',
-        latitude: Number(values.latitude) || 12.9716,
-        longitude: Number(values.longitude) || 77.5946,
+        bloodBankId: user?.bloodBankProfile?.id || '',
+        latitude: finalLat,
+        longitude: finalLng,
       });
       setIsAddOpen(false);
+      setIsMapOpen(false);
       resetCamp();
     } catch {
       // handled in mutation
@@ -116,7 +204,11 @@ export const DonationCamps: React.FC = () => {
         </div>
 
         {isAdmin && (
-          <Button variant="primary" onClick={() => setIsAddOpen(true)} className="flex items-center gap-2 shadow-lg shadow-rose-600/20">
+          <Button
+            variant="primary"
+            onClick={handleOpenHostModal}
+            className="flex items-center gap-2 shadow-lg shadow-rose-600/20"
+          >
             <Plus className="w-4 h-4" /> Host Donation Camp
           </Button>
         )}
@@ -127,6 +219,7 @@ export const DonationCamps: React.FC = () => {
         {camps.map((camp) => {
           const now = new Date();
           const isOngoing = new Date(camp.startDate) <= now && new Date(camp.endDate) >= now;
+          const hasValidCoords = Boolean(camp.latitude && camp.longitude);
 
           return (
             <div key={camp.id} className="p-6 bg-slate-900/30 backdrop-blur-xl border border-slate-800/80 rounded-2xl shadow-xl flex flex-col justify-between hover:border-slate-800 transition-all space-y-5">
@@ -137,9 +230,23 @@ export const DonationCamps: React.FC = () => {
                     {isOngoing ? 'Ongoing' : 'Upcoming'}
                   </Badge>
                 </div>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500" /> {camp.location}
-                </p>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-xs text-slate-400 flex items-start gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                    <span>{camp.location}</span>
+                  </p>
+                  {hasValidCoords && (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${camp.latitude}&mlon=${camp.longitude}#map=16/${camp.latitude}/${camp.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 inline-flex items-center gap-1 shrink-0"
+                      title="Open venue pin on OpenStreetMap"
+                    >
+                      Map <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
                 <p className="text-xs text-slate-400 flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-slate-500" />
                   {new Date(camp.startDate).toLocaleDateString()} - {new Date(camp.endDate).toLocaleDateString()}
@@ -220,67 +327,103 @@ export const DonationCamps: React.FC = () => {
         )}
       </div>
 
-      {/* Host Donation Camp Modal */}
-      <Modal isOpen={isAddOpen} onClose={() => setIsAddOpen(false)} title="Host Blood Donation Camp">
-        <form onSubmit={handleCamp(onCampSubmit)} className="space-y-4">
+      {/* Host Donation Camp Modal: 1. Camp Name -> 2. Dates -> 3. Location + Locate on Map */}
+      <Modal
+        isOpen={isAddOpen}
+        onClose={() => {
+          setIsAddOpen(false);
+          setIsMapOpen(false);
+        }}
+        title="Host Blood Donation Camp"
+        size="lg"
+      >
+        <form onSubmit={handleCamp(onCampSubmit)} className="space-y-5">
+          {/* 1. Camp Name */}
           <Input
-            label="Camp Campaign Name *"
+            label="Camp Name *"
             placeholder="e.g. City Central Mega Blood Donation Drive"
-            {...regCamp('name', { required: 'Name is required' })}
+            {...regCamp('name', { required: 'Camp name is required' })}
+            error={campErrors.name?.message as string}
           />
 
+          {/* 2. Dates */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input
-              label="Organizing Blood Bank"
-              placeholder="e.g. City Central Blood Bank"
-              {...regCamp('organizer')}
-            />
-            <Input
-              label="City *"
-              placeholder="e.g. Bengaluru"
-              {...regCamp('city', { required: 'City is required' })}
-            />
-          </div>
-
-          <Input
-            label="Venue / Location Address *"
-            placeholder="e.g. Town Hall Grounds, JC Road, Bengaluru"
-            {...regCamp('location', { required: 'Address is required' })}
-          />
-
-          <div className="grid grid-cols-2 gap-4">
             <Input
               label="Start Date *"
               type="date"
               {...regCamp('startDate', { required: 'Start date is required' })}
+              error={campErrors.startDate?.message as string}
             />
             <Input
               label="End Date *"
               type="date"
               {...regCamp('endDate', { required: 'End date is required' })}
+              error={campErrors.endDate?.message as string}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Latitude"
-              type="number"
-              step="any"
-              placeholder="12.9716"
-              {...regCamp('latitude')}
-            />
-            <Input
-              label="Longitude"
-              type="number"
-              step="any"
-              placeholder="77.5946"
-              {...regCamp('longitude')}
-            />
+          {/* 3. Location + Locate on Map (OpenStreetMap) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+              <div className="flex-1">
+                <Input
+                  label="Location *"
+                  placeholder="Enter venue address or click 'Locate on Map'"
+                  {...regCamp('location', { required: 'Location is required' })}
+                  error={campErrors.location?.message as string}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMapOpen((prev) => !prev)}
+                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
+                  isMapOpen
+                    ? 'bg-rose-600/20 border-rose-500 text-rose-300'
+                    : 'bg-slate-900 border-slate-700 hover:border-rose-500/50 text-slate-200 hover:text-white'
+                }`}
+              >
+                <MapIcon className="w-4 h-4 text-rose-400" />
+                {isMapOpen ? 'Hide Map' : 'Locate on Map'}
+              </button>
+            </div>
+
+            {selectedCoords.pinned && (
+              <div className="flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Map pin captured automatically ({selectedCoords.city}) — donors will see exact map directions.
+                </span>
+              </div>
+            )}
+
+            {isMapOpen && (
+              <LocationMapPicker
+                initialLat={selectedCoords.latitude}
+                initialLng={selectedCoords.longitude}
+                initialAddress={watchedLocation}
+                onSelectLocation={handleMapLocationSelected}
+              />
+            )}
           </div>
 
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="outline" type="button" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" isLoading={isCreatingCamp}>Publish Donation Camp</Button>
+          <div className="flex justify-end gap-3 pt-2 border-t border-slate-800/60">
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                setIsAddOpen(false);
+                setIsMapOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              isLoading={isCreatingCamp || isGeocodingSubmit}
+            >
+              Publish Donation Camp
+            </Button>
           </div>
         </form>
       </Modal>
