@@ -19,12 +19,14 @@ import {
   Building,
   Phone,
   Check,
+  Download,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { downloadCertificatePDF } from '../../utils/generateCertificatePDF';
 import toast from 'react-hot-toast';
 import {
   useMyAppointments,
@@ -188,38 +190,44 @@ export const DonorDashboard: React.FC = () => {
     }
   };
 
-  const downloadCertificate = () => {
-    const text = `
-=========================================
-      CERTIFICATE OF APPRECIATION
-=========================================
+  const downloadCertificate = (apt?: any) => {
+    try {
+      const targetApt =
+        apt || myAppointments.find((a) => a.status === 'COMPLETED');
+      const facilityName = targetApt
+        ? targetApt.facilityType === 'HOSPITAL'
+          ? targetApt.hospital?.name || 'Apollo Hospital Specialities'
+          : targetApt.bloodBank?.name || 'City Central Blood Bank'
+        : 'Rakthayatra LifeLink Blood Network';
+      const facilityCity = targetApt
+        ? targetApt.facilityType === 'HOSPITAL'
+          ? targetApt.hospital?.city || 'Bengaluru'
+          : targetApt.bloodBank?.city || 'Bengaluru'
+        : 'Bengaluru';
 
-This certificate is proudly presented to:
-
-            ${user?.fullName || 'Valued Donor'}
-
-For their noble and generous contributions to
-the Rakthayatra LifeLink Platform.
-
-Donation Milestones Achieved:
-${milestones.map((m) => `- ${m.name}: ${m.achieved ? 'UNLOCKED' : 'LOCKED'}`).join('\n')}
-
-Total Completed Donations: ${totalDonations} Bag(s)
-
-Thank you for donating blood and saving lives!
-=========================================
-Verification Ref: LL-CERT-${Math.floor(100000 + Math.random() * 900000)}
-Generated on: ${new Date().toLocaleDateString()}
-    `;
-
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Donation_Certificate_${user?.fullName || 'Donor'}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('Certificate downloaded successfully!');
+      downloadCertificatePDF({
+        donorName:
+          targetApt?.donor?.fullName || user?.fullName || 'Valued Donor',
+        bloodGroup:
+          targetApt?.donor?.bloodGroup ||
+          user?.donorProfile?.bloodGroup ||
+          'O+',
+        facilityName,
+        facilityCity,
+        facilityType: targetApt?.facilityType || 'HOSPITAL',
+        date:
+          targetApt?.appointmentDate ||
+          user?.donorProfile?.lastDonationDate ||
+          new Date().toISOString().split('T')[0],
+        unitsCollected: apt ? 1 : Math.max(1, totalDonations || 1),
+        certificateRef: `LL-CERT-${Math.floor(100000 + Math.random() * 900000)}`,
+      });
+      toast.success('Official PDF Certificate downloaded successfully!', {
+        icon: '📜',
+      });
+    } catch {
+      toast.error('Failed to generate PDF certificate.');
+    }
   };
 
   return (
@@ -616,11 +624,12 @@ Generated on: ${new Date().toLocaleDateString()}
                           )}
                           {apt.status === 'COMPLETED' && (
                             <button
-                              onClick={downloadCertificate}
+                              type="button"
+                              onClick={() => downloadCertificate(apt)}
                               className="px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-400 hover:text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 transition-all cursor-pointer inline-flex items-center gap-1"
-                              title="Download verified donation certificate"
+                              title="Download official verified LifeLink blood donation PDF certificate"
                             >
-                              <Award className="w-3.5 h-3.5" /> Certificate
+                              <Download className="w-3.5 h-3.5" /> Certificate (PDF)
                             </button>
                           )}
                         </td>
@@ -776,11 +785,11 @@ Generated on: ${new Date().toLocaleDateString()}
             </p>
             <Button
               variant="primary"
-              onClick={downloadCertificate}
+              onClick={() => downloadCertificate()}
               disabled={totalDonations === 0}
               className="w-full"
             >
-              Download Certificate
+              Download Certificate (PDF)
             </Button>
             {totalDonations === 0 && (
               <p className="text-[10px] text-amber-500 font-semibold">

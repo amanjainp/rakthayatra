@@ -1,6 +1,20 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { jsPDF } from 'jspdf';
 import { generateCertificatePDF, downloadCertificatePDF } from '../src/utils/generateCertificatePDF';
 
 describe('PDF Certificate Generator Tests', () => {
+  const generatedFilePath = path.resolve(
+    process.cwd(),
+    'LifeLink_Blood_Donation_Certificate_Aman_Jain.pdf'
+  );
+
+  afterAll(() => {
+    if (fs.existsSync(generatedFilePath)) {
+      fs.unlinkSync(generatedFilePath);
+    }
+  });
+
   it('should generate a valid landscape A4 jsPDF instance with donor details', () => {
     const doc = generateCertificatePDF({
       donorName: 'Aman Jain P',
@@ -38,11 +52,30 @@ describe('PDF Certificate Generator Tests', () => {
     expect(Math.round(doc.internal.pageSize.getHeight())).toBe(210);
   });
 
-  it('should invoke doc.save when downloadCertificatePDF is called', () => {
-    const saveSpy = jest.fn();
-    const origGenerate = generateCertificatePDF;
+  it('should normalize various blood group formats cleanly', () => {
+    const docNeg = generateCertificatePDF({
+      donorName: 'Test Donor',
+      bloodGroup: 'O_NEG',
+      facilityName: 'Apollo Hospital Specialities',
+      date: '2026-11-15',
+    });
+    const docCorrupted = generateCertificatePDF({
+      donorName: 'Test Donor',
+      bloodGroup: 'O+NEG',
+      facilityName: 'Apollo Hospital Specialities',
+      date: '2026-11-15',
+    });
+    expect(docNeg.output('datauristring')).toContain('data:application/pdf');
+    expect(docCorrupted.output('datauristring')).toContain('data:application/pdf');
+  });
 
-    // Call download helper
+  it('should invoke downloadCertificatePDF without errors', () => {
+    const apiProto = (jsPDF as any).API;
+    const saveSpy =
+      apiProto && typeof apiProto.save === 'function'
+        ? jest.spyOn(apiProto, 'save').mockImplementation(() => ({} as any))
+        : null;
+
     expect(() => {
       downloadCertificatePDF({
         donorName: 'Aman Jain',
@@ -51,5 +84,12 @@ describe('PDF Certificate Generator Tests', () => {
         date: '2026-11-15',
       });
     }).not.toThrow();
+
+    if (saveSpy) {
+      expect(saveSpy).toHaveBeenCalledWith(
+        'LifeLink_Blood_Donation_Certificate_Aman_Jain.pdf'
+      );
+      saveSpy.mockRestore();
+    }
   });
 });

@@ -16,8 +16,11 @@ export interface CertificateDonorData {
  */
 const formatBloodGroup = (bg: string): string => {
   if (!bg) return 'O+';
-  const clean = bg.replace('_', '+').replace('POS', '+').replace('NEG', '-');
-  return clean.toUpperCase();
+  return bg
+    .toUpperCase()
+    .replace(/[+_]?POS$/i, '+')
+    .replace(/[+_]?NEG$/i, '-')
+    .replace('_', '');
 };
 
 /**
