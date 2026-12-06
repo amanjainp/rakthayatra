@@ -18,6 +18,9 @@ import {
   XCircle,
   AlertCircle,
   RefreshCw,
+  Sparkles,
+  Zap,
+  Shield,
 } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
@@ -32,6 +35,13 @@ import {
   useUpdateAppointmentStatus,
   HospitalRequisition,
 } from '../../hooks/useRealtimeLogistics';
+import {
+  useAiDonorMatches,
+  useLiveBloodAvailability,
+  ALL_BLOOD_GROUPS,
+  formatBloodGroupDisplay,
+} from '../../hooks/useBloodIntelligence';
+import toast from 'react-hot-toast';
 
 export const HospitalDashboard: React.FC = () => {
 
@@ -111,9 +121,51 @@ export const HospitalDashboard: React.FC = () => {
   const [broadcastUnits, setBroadcastUnits] = useState(3);
   const [broadcastMsg, setBroadcastMsg] = useState('');
 
-  // Active Donors Map Radius
+  // Active Donors & AI Intelligence State
   const [mapRadius, setMapRadius] = useState(50);
+  const [expressGroup, setExpressGroup] = useState<string>('O_POS');
+  const [expressUnits, setExpressUnits] = useState<number>(2);
   const { data: activeDonors = [] } = useActiveDonorsForFacility(mapRadius);
+  const { data: aiMatches = [] } = useAiDonorMatches(expressGroup, mapRadius, 'EMERGENCY');
+  const { data: liveAvailability } = useLiveBloodAvailability(expressGroup);
+  const { data: allGroupsAvailability } = useLiveBloodAvailability();
+
+  const topRecommendedBank = liveAvailability?.banks?.[0];
+  const topAiDonor = aiMatches[0];
+
+  const handleOneClickInstantOrder = async (bankId?: string, bankName?: string) => {
+    const targetId = bankId || topRecommendedBank?.bloodBankId || bloodBanks[0]?.id || 'demo-bloodbank-profile-1';
+    try {
+      await createRequisition.mutateAsync({
+        targetBloodBankId: targetId,
+        bloodGroup: expressGroup,
+        unitsRequired: expressUnits,
+        urgency: 'EMERGENCY',
+        message: `1-Click Express Requisition (${expressUnits}U ${formatBloodGroupDisplay(expressGroup)}) routed via Live Confidence Index.`,
+      });
+      if (bankName) {
+        toast.success(`Express requisition sent to ${bankName}!`);
+      }
+    } catch {
+      // Handled by mutation
+    }
+  };
+
+  const handleOneClickAlertAiDonors = async (targetGroup?: string, donorName?: string) => {
+    const grp = targetGroup || expressGroup;
+    try {
+      await emergencyBroadcast.mutateAsync({
+        bloodGroup: grp,
+        unitsRequired: expressUnits,
+        radiusKm: mapRadius,
+        message: donorName
+          ? `AI Priority SOS directed to ${donorName} (${formatBloodGroupDisplay(grp)}) within ${mapRadius}km.`
+          : `AI-Matched Emergency SOS for ${expressUnits} units of ${formatBloodGroupDisplay(grp)} within ${mapRadius}km.`,
+      });
+    } catch {
+      // Handled by mutation
+    }
+  };
 
   const handleCreateRequisitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,6 +296,166 @@ export const HospitalDashboard: React.FC = () => {
           </div>
           <div className="text-2xl font-bold text-rose-400 font-display">{activeDonors.length}</div>
           <span className="text-[10px] text-slate-500">Within {mapRadius} km ready to donate</span>
+        </div>
+      </div>
+
+      {/* 2.5. Express 1-Click Blood Command & Live Availability Confidence Matrix */}
+      <div className="p-5 sm:p-6 rounded-2xl border border-rose-500/25 bg-gradient-to-br from-slate-900/90 via-slate-900/60 to-rose-950/20 backdrop-blur-xl shadow-2xl space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                <Zap className="w-3 h-3" /> Express 1-Click Logistics
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> AI Match + Confidence Score
+              </span>
+            </div>
+            <h3 className="text-lg font-bold text-white font-display mt-1.5">
+              Real-Time Blood Availability & Few-Click Dispatch
+            </h3>
+            <p className="text-xs text-slate-400">
+              Select needed blood group & units to see real-time stock confidence and order or alert AI-matched donors in 1 click.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={expressGroup}
+              onChange={(e) => setExpressGroup(e.target.value)}
+              aria-label="Express Blood Group"
+              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-rose-500"
+            >
+              {ALL_BLOOD_GROUPS.map((bg) => (
+                <option key={bg} value={bg}>
+                  {formatBloodGroupDisplay(bg)}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center bg-slate-950 border border-slate-700 rounded-xl overflow-hidden text-xs">
+              {[1, 2, 4].map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => setExpressUnits(u)}
+                  className={`px-2.5 py-2 font-bold transition-colors cursor-pointer ${
+                    expressUnits === u ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {u}U
+                </button>
+              ))}
+            </div>
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleOneClickInstantOrder()}
+              disabled={createRequisition.isPending}
+              className="flex items-center gap-1.5 shadow-lg shadow-rose-600/30 text-xs"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              1-Click Order ({formatBloodGroupDisplay(expressGroup)})
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleOneClickAlertAiDonors()}
+              disabled={emergencyBroadcast.isPending}
+              className="flex items-center gap-1.5 border-indigo-500/40 text-indigo-300 hover:bg-indigo-950/40 text-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+              1-Click Alert {aiMatches.length} AI Donors
+            </Button>
+          </div>
+        </div>
+
+        {/* 8-Blood-Group Real-Time Availability + Confidence Strip */}
+        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+          {(allGroupsAvailability?.summaryByGroup || []).map((grp) => {
+            const isSelected = expressGroup === grp.bloodGroup;
+            return (
+              <button
+                key={grp.bloodGroup}
+                type="button"
+                onClick={() => setExpressGroup(grp.bloodGroup)}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? 'border-rose-500 bg-rose-500/15 shadow-md shadow-rose-500/15'
+                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-white">{grp.displayGroup}</span>
+                  <span
+                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                      grp.bestConfidence >= 80
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : grp.bestConfidence >= 55
+                        ? 'bg-amber-500/15 text-amber-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {grp.bestConfidence}%
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-slate-200 mt-1">
+                  {grp.totalUnits} <span className="text-[10px] font-normal text-slate-500">U</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Partner Blood Banks Ranked by Real-Time Confidence Score for Selected Blood Group */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {(liveAvailability?.banks || []).slice(0, 2).map((bank, idx) => (
+            <div
+              key={`${bank.bloodBankId}-${bank.bloodGroup}`}
+              className="p-4 rounded-xl border border-slate-800/80 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {idx === 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold uppercase">
+                      Best Match
+                    </span>
+                  )}
+                  <span className="text-xs font-bold text-white">{bank.bloodBankName}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                      bank.confidenceTier === 'HIGH'
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : bank.confidenceTier === 'MODERATE'
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                    }`}
+                  >
+                    <Shield className="w-2.5 h-2.5" /> {bank.confidenceScore}% Confidence
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300">
+                  <strong className="text-emerald-400">{bank.availableUnits} Units</strong> of{' '}
+                  <strong>{formatBloodGroupDisplay(bank.bloodGroup)}</strong> available •{' '}
+                  <span className="text-slate-400">{bank.confidenceFactors[0]}</span>
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {bank.confidenceFactors.slice(1).join(' • ')}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleOneClickInstantOrder(bank.bloodBankId, bank.bloodBankName)}
+                disabled={createRequisition.isPending}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-md shadow-rose-600/20"
+              >
+                <Zap className="w-3.5 h-3.5" /> Order {expressUnits}U
+              </button>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -532,16 +744,16 @@ export const HospitalDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* 4. Real-Time Emergency Map for Hospital (Shows ACTIVE DONORS within Radius) */}
+      {/* 4. AI-Based Donor Matching & Emergency Radar */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-white font-display flex items-center gap-2">
-              <Radio className="w-5 h-5 text-rose-500 animate-pulse" />
-              Active Voluntary Donors within Emergency Radius
+              <Sparkles className="w-5 h-5 text-indigo-400 animate-pulse" />
+              AI-Matched Voluntary Donors ({formatBloodGroupDisplay(expressGroup)} Compatible)
             </h3>
             <p className="text-xs text-slate-400">
-              Real-time map showing verified donors who have marked themselves as Active (not other hospitals)
+              Ranked by AI compatibility, real-time proximity ETA, historical response reliability, and clinical recovery window
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -550,7 +762,7 @@ export const HospitalDashboard: React.FC = () => {
               <button
                 key={r}
                 onClick={() => setMapRadius(r)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                   mapRadius === r
                     ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
                     : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
@@ -563,53 +775,92 @@ export const HospitalDashboard: React.FC = () => {
         </div>
 
         <div className="p-6 rounded-2xl border border-slate-800 bg-slate-900/30 space-y-4">
-          <div className="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800/60 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 border-b border-slate-800/60 pb-3">
             <span>
-              Found <strong className="text-rose-400">{activeDonors.length} active donors</strong> within{' '}
+              AI found <strong className="text-indigo-400">{aiMatches.length} ranked donors</strong>
+              {topAiDonor ? ` (Top Match: ${topAiDonor.fullName} • ${topAiDonor.matchScore}%)` : ''} within{' '}
               {mapRadius} km
+              {activeDonors.length > 0 ? ` • ${activeDonors.length} active DB radar` : ''}
             </span>
-            <span className="text-[11px] text-emerald-400 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> Live Radar Active
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-emerald-400 flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> AI Match Engine Active
+              </span>
+              {aiMatches.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleOneClickAlertAiDonors()}
+                  disabled={emergencyBroadcast.isPending}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Zap className="w-3 h-3" /> Alert All Top Matches
+                </button>
+              )}
+            </div>
           </div>
 
-          {activeDonors.length === 0 ? (
+          {aiMatches.length === 0 && activeDonors.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">
-              No active donors currently registered within {mapRadius} km. Try expanding radius to 100 km.
+              No AI-matched donors currently within {mapRadius} km. Try expanding radius to 100 km.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeDonors.map((donor) => (
+              {aiMatches.map((donor) => (
                 <div
                   key={donor.id}
-                  className="p-4 rounded-xl border border-slate-800/80 bg-slate-950/40 flex items-start justify-between gap-3 hover:border-slate-700 transition-all"
+                  className="p-4 rounded-xl border border-slate-800/80 bg-slate-950/50 flex flex-col justify-between gap-3 hover:border-indigo-500/40 transition-all"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white text-xs">{donor.fullName}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 font-bold text-[10px]">
-                        {donor.bloodGroup.replace('_', '+')}
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-white text-xs">{donor.fullName}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 font-bold text-[10px]">
+                            {formatBloodGroupDisplay(donor.bloodGroup)}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3 text-slate-500" />
+                          <span>{donor.distanceKm} km • ~{donor.estimatedEtaMinutes} min ETA</span>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                          donor.confidenceTier === 'HIGH'
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                        }`}
+                      >
+                        {donor.matchScore}% AI Match
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-slate-500" />
-                      <span>{donor.distanceKm} km from hospital</span>
-                    </div>
-                    <div className="text-[10px] text-emerald-400 flex items-center gap-1 font-semibold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Active & Eligible
+
+                    <div className="flex flex-wrap gap-1">
+                      {donor.aiReasons.slice(0, 3).map((reason, rIdx) => (
+                        <span
+                          key={rIdx}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300"
+                        >
+                          {reason}
+                        </span>
+                      ))}
                     </div>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setBroadcastGroup(donor.bloodGroup);
-                      setIsBroadcastOpen(true);
-                    }}
-                    className="text-[10px] py-1 px-2.5 shrink-0"
-                  >
-                    Alert
-                  </Button>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-800/60">
+                    <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      {donor.compatibilityType === 'EXACT' ? 'Exact Group Match' : 'Compatible Donor'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleOneClickAlertAiDonors(donor.bloodGroup, donor.fullName)}
+                      disabled={emergencyBroadcast.isPending}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-500 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Zap className="w-3 h-3" /> 1-Click Ping
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -632,11 +883,19 @@ export const HospitalDashboard: React.FC = () => {
               className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 outline-none"
               required
             >
-              {bloodBanks.map((bb) => (
-                <option key={bb.id} value={bb.id}>
-                  {bb.name} • {bb.city} ({bb.phone})
-                </option>
-              ))}
+              {bloodBanks.map((bb) => {
+                const liveInfo = allGroupsAvailability?.banks?.find(
+                  (b) => b.bloodBankId === bb.id && b.bloodGroup === bloodGroup
+                );
+                return (
+                  <option key={bb.id} value={bb.id}>
+                    {bb.name} • {bb.city}
+                    {liveInfo
+                      ? ` (${liveInfo.availableUnits}U avail • ${liveInfo.confidenceScore}% confidence)`
+                      : ` (${bb.phone})`}
+                  </option>
+                );
+              })}
             </select>
           </div>
 

@@ -324,6 +324,23 @@ export class InventoryController {
       return handleControllerError(res, error);
     }
   }
+
+  /**
+   * Real-time blood availability across partner blood banks with Stock Confidence Score.
+   */
+  async getLiveAvailability(req: Request, res: Response) {
+    try {
+      const { intelligenceService } = require('../services/intelligence.service');
+      const bloodGroup = normalizeBloodGroup(req.query.bloodGroup as string | undefined);
+      const data = await intelligenceService.getLiveBloodAvailability(bloodGroup);
+      return res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error: any) {
+      return handleControllerError(res, error);
+    }
+  }
 }
 
 export const inventoryController = new InventoryController();

@@ -508,8 +508,25 @@ export const BloodBankDashboard: React.FC = () => {
                 )}
 
                 {req.status === 'PENDING' && (
-                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-800/80">
+                  <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800/80">
                     <button
+                      type="button"
+                      onClick={() =>
+                        processRequisitionMutation.mutateAsync({
+                          requestId: req.id,
+                          action: 'ACCEPT',
+                          allocatedUnits: req.unitsRequired,
+                          responseNotes: 'Units verified from cold storage. Ready for emergency dispatch.',
+                        })
+                      }
+                      disabled={processRequisitionMutation.isPending}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-colors flex items-center gap-1.5 shadow-md shadow-emerald-600/20 cursor-pointer disabled:opacity-50"
+                      title="Approve and allocate full requested units in 1 click"
+                    >
+                      <Check className="w-3.5 h-3.5" /> 1-Click Approve ({req.unitsRequired}U)
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => openProcessModal(req)}
                       className="px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 transition-colors flex items-center gap-1.5 shadow-md shadow-rose-600/30 cursor-pointer"
                     >

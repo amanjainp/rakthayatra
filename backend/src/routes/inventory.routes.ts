@@ -7,6 +7,9 @@ const router = Router();
 // Public blood availability summary for homepage and search
 router.get('/public-summary', (req, res) => inventoryController.getPublicSummary(req, res));
 
+// Real-time blood availability + confidence score
+router.get('/live-availability', authenticate, (req, res) => inventoryController.getLiveAvailability(req, res));
+
 // 1. Search blood stocks (Authenticated users)
 router.get('/', authenticate, (req, res) => inventoryController.search(req, res));
 

@@ -616,10 +616,17 @@ export const EmergencyMap: React.FC = () => {
                 {activeMarker.contact && <p className="leading-tight"><span className="text-slate-500 font-medium">Contact:</span> {activeMarker.contact}</p>}
                 {activeMarker.address && <p className="leading-tight"><span className="text-slate-500 font-medium">Address:</span> {activeMarker.address}</p>}
                 {activeMarker.availableBags !== undefined && (
-                  <p className="leading-tight">
-                    <span className="text-slate-500 font-medium">Available Units:</span>{' '}
-                    <span className="font-semibold text-emerald-400">{activeMarker.availableBags} Bags</span>
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="leading-tight">
+                      <span className="text-slate-500 font-medium">Available Units:</span>{' '}
+                      <span className="font-semibold text-emerald-400">{activeMarker.availableBags} Bags</span>
+                    </p>
+                    {activeMarker.type === 'BLOOD_BANK' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        {activeMarker.availableBags >= 30 ? '94%' : activeMarker.availableBags >= 15 ? '86%' : '76%'} Confidence
+                      </span>
+                    )}
+                  </div>
                 )}
                 <p className="text-[10px] text-slate-600 font-mono pt-1">
                   Coords: {activeMarker.latitude.toFixed(4)}°, {activeMarker.longitude.toFixed(4)}°

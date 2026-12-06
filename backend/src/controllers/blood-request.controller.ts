@@ -1055,6 +1055,37 @@ export class BloodRequestController {
 }
 
   /**
+   * GET /api/requests/ai-donor-matches
+   * Returns AI-ranked compatible donors with match score, ETA, and explainable reasons.
+   */
+  async getAiDonorMatches(req: AuthenticatedRequest, res: Response) {
+    try {
+      const { intelligenceService } = require('../services/intelligence.service');
+      const bloodGroup = req.query.bloodGroup as any;
+      const radiusKm = req.query.radiusKm ? Number(req.query.radiusKm) : 50;
+      const urgency = req.query.urgency as any;
+      const latitude = req.query.latitude ? Number(req.query.latitude) : undefined;
+      const longitude = req.query.longitude ? Number(req.query.longitude) : undefined;
+
+      const data = await intelligenceService.getAiDonorMatches({
+        userId: req.user?.userId,
+        bloodGroup,
+        radiusKm,
+        urgency,
+        latitude,
+        longitude,
+      });
+
+      return res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error: any) {
+      return handleControllerError(res, error);
+    }
+  }
+
+  /**
    * GET /api/requests/donor-emergency-alerts
    * Donor fetches active emergency alerts within radius.
    */

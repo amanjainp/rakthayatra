@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useInventory } from '../hooks/useInventory';
 import { useAuth } from '../hooks/useAuth';
-import { Database, Plus, Search, RefreshCw, AlertTriangle } from 'lucide-react';
+import { computeStockConfidence } from '../hooks/useBloodIntelligence';
+import { Database, Plus, Search, RefreshCw, AlertTriangle, Shield } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Table, TableHead, TableRow, TableCell, TableBody } from '../components/ui/Table';
@@ -126,12 +127,19 @@ export const Inventory: React.FC = () => {
               <TableCell>Blood Group</TableCell>
               <TableCell>Units (Bags)</TableCell>
               <TableCell>Status</TableCell>
+              <TableCell>Confidence Score</TableCell>
               <TableCell>Expiry Date</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {filteredInventory.map((item) => {
               const isExpired = new Date(item.expiryDate).getTime() < Date.now();
+              const conf = computeStockConfidence({
+                units: item.units,
+                expiryDate: item.expiryDate,
+                updatedAt: item.updatedAt,
+                status: isExpired ? 'EXPIRED' : item.status,
+              });
               return (
                 <TableRow key={item.id}>
                   <TableCell className="font-semibold text-white">{item.bloodBankName || 'Centrex Lab'}</TableCell>
@@ -145,6 +153,20 @@ export const Inventory: React.FC = () => {
                       {item.status}
                     </Badge>
                   </TableCell>
+                  <TableCell>
+                    <span
+                      title={conf.factors.join(' • ')}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                        conf.tier === 'HIGH'
+                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
+                          : conf.tier === 'MODERATE'
+                          ? 'bg-amber-500/15 text-amber-400 border border-amber-500/25'
+                          : 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
+                      }`}
+                    >
+                      <Shield className="w-3 h-3" /> {conf.score}% {conf.tier}
+                    </span>
+                  </TableCell>
                   <TableCell className="text-xs text-slate-400 flex items-center gap-1.5">
                     {new Date(item.expiryDate).toLocaleDateString()}
                     {isExpired && <AlertTriangle className="w-3.5 h-3.5 text-rose-500 animate-pulse" />}
@@ -154,7 +176,7 @@ export const Inventory: React.FC = () => {
             })}
             {filteredInventory.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-slate-500 py-12">
+                <TableCell colSpan={6} className="text-center text-slate-500 py-12">
                   No inventory records matching active filter options.
                 </TableCell>
               </TableRow>

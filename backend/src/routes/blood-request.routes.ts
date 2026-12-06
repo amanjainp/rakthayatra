@@ -30,6 +30,11 @@ router.post('/:id/cancel', authenticate, (req, res) => bloodRequestController.ca
 // 6. Delete request (Authenticated users - ownership checked in controller)
 router.delete('/:id', authenticate, (req, res) => bloodRequestController.delete(req as any, res));
 
+// AI-based donor matching (must be before /:id parameterized routes)
+router.get('/ai-donor-matches', authenticate, requireRoles(['HOSPITAL', 'BLOOD_BANK', 'ADMIN']), (req, res) =>
+  bloodRequestController.getAiDonorMatches(req as any, res)
+);
+
 // Get intelligent matches (Hospitals, Patients, Admins)
 router.get('/:id/matches', authenticate, requireRoles(['HOSPITAL', 'PATIENT', 'ADMIN']), (req, res) =>
   bloodRequestController.getMatches(req, res)

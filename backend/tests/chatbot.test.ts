@@ -1,3 +1,15 @@
+jest.mock('@prisma/client', () => {
+  const actualPrisma = jest.requireActual('@prisma/client');
+  return {
+    ...actualPrisma,
+    PrismaClient: jest.fn().mockImplementation(() => ({
+      $connect: jest.fn().mockResolvedValue(undefined),
+      $disconnect: jest.fn().mockResolvedValue(undefined),
+      $queryRaw: jest.fn().mockResolvedValue([1]),
+    })),
+  };
+});
+
 import { chatbotService } from '../src/services/chatbot.service';
 
 describe('ChatbotService Unit Tests', () => {
