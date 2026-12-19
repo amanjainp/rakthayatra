@@ -161,6 +161,10 @@ async function main() {
         isAvailable: true,
         consentGiven: true,
         consentDate: new Date(),
+        isCardPublic: true,
+        emergencyContactName: 'Rajesh Jain',
+        emergencyContactRelation: 'Father',
+        emergencyContactPhone: '+919845012345',
       },
     });
 

@@ -116,6 +116,10 @@ export const Register: React.FC = () => {
         details.latitude = parseFloat(rest.latitude as string) || 0.0;
         details.longitude = parseFloat(rest.longitude as string) || 0.0;
         details.consentGiven = rest.consentGiven;
+        details.emergencyContactName = rest.emergencyContactName;
+        details.emergencyContactRelation = rest.emergencyContactRelation;
+        details.emergencyContactPhone = rest.emergencyContactPhone;
+        details.isCardPublic = true;
       } else if (role === 'HOSPITAL' || role === 'BLOOD_BANK') {
         details.name = rest.name;
         details.licenseNumber = rest.licenseNumber;
@@ -396,6 +400,61 @@ export const Register: React.FC = () => {
                 <p className="text-[10px] text-slate-500">
                   Used strictly for calculating distance to emergency blood SOS requests within your radius under DPDP rules.
                 </p>
+              </div>
+
+              {/* Emergency Contact Section (For Digital Emergency ID Card) */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-800/40">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                    Emergency Contact (Digital ID Card)
+                  </label>
+                  <span className="text-[9px] text-slate-500">Shown on your shareable ID</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Contact Name
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Rajesh Jain"
+                      {...formRegister('emergencyContactName')}
+                      className="w-full bg-slate-950 border border-slate-800 focus:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none transition-all"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Relationship
+                    </label>
+                    <select
+                      {...formRegister('emergencyContactRelation')}
+                      className="w-full bg-slate-950 border border-slate-800 focus:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none transition-all cursor-pointer"
+                    >
+                      <option value="">Select</option>
+                      {['Father', 'Mother', 'Spouse', 'Sibling', 'Guardian', 'Friend', 'Other'].map((rel) => (
+                        <option key={rel} value={rel}>
+                          {rel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Emergency Contact Phone
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="+91 9845012345"
+                    {...formRegister('emergencyContactPhone')}
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none transition-all"
+                  />
+                  {errors.emergencyContactPhone && (
+                    <p className="text-[10px] font-semibold text-rose-500">
+                      {errors.emergencyContactPhone.message}
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* DPDP Consent */}

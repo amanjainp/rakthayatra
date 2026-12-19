@@ -67,6 +67,10 @@ export class AuthService {
             longitude: parseFloat(details.longitude) || 0.0,
             consentGiven: details.consentGiven === true,
             consentDate: details.consentGiven === true ? new Date() : null,
+            isCardPublic: details.isCardPublic !== false,
+            emergencyContactName: details.emergencyContactName || null,
+            emergencyContactRelation: details.emergencyContactRelation || null,
+            emergencyContactPhone: details.emergencyContactPhone || null,
           },
         });
       } else if (role.name === 'HOSPITAL') {

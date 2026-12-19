@@ -22,6 +22,7 @@ import {
   Download,
   Megaphone,
   Sparkles,
+  CreditCard,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
@@ -89,6 +90,12 @@ export const DonorDashboard: React.FC = () => {
   const { data, isLoading } = useDonorDashboardData(user?.id);
 
   const quickActions = [
+    {
+      label: 'Digital ID Card',
+      action: () => navigate('/my-id-card'),
+      desc: 'View & share your QR Emergency & Blood Donor ID card (no login needed).',
+      icon: <CreditCard className="w-5 h-5" />,
+    },
     {
       label: 'Book Appointment',
       action: () => setIsBookModalOpen(true),

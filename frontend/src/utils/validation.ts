@@ -48,6 +48,9 @@ export const registerSchema = z
     longitude: z.string().or(z.number()).optional(),
     address: z.string().optional(),
     consentGiven: z.boolean().optional(),
+    emergencyContactName: z.string().optional(),
+    emergencyContactRelation: z.string().optional(),
+    emergencyContactPhone: z.string().optional(),
 
     // Hospital / Blood Bank Details
     name: z.string().optional(),
@@ -64,6 +67,22 @@ export const registerSchema = z
     {
       message: 'Donors must provide date of birth, blood group, and DPDP consent.',
       path: ['consentGiven'],
+    }
+  )
+  .refine(
+    (data) => {
+      if (data.role === 'DONOR') {
+        return (
+          !!data.emergencyContactName?.trim() &&
+          !!data.emergencyContactRelation?.trim() &&
+          (data.emergencyContactPhone?.trim().length || 0) >= 10
+        );
+      }
+      return true;
+    },
+    {
+      message: 'Please provide Emergency Contact Name, Relationship, and a valid 10-digit Phone Number for your Digital ID Card.',
+      path: ['emergencyContactPhone'],
     }
   )
   .refine(

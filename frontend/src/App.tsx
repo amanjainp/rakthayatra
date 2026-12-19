@@ -27,6 +27,8 @@ const DonationCamps = lazy(() => import('./pages/DonationCamps'));
 const AdminManagement = lazy(() => import('./pages/admin/AdminManagement'));
 const EmergencyMap = lazy(() => import('./pages/EmergencyMap'));
 const Notifications = lazy(() => import('./pages/Notifications'));
+const MyIdCard = lazy(() => import('./pages/MyIdCard'));
+const PublicIdCard = lazy(() => import('./pages/PublicIdCard'));
 
 function App() {
   return (
@@ -44,6 +46,7 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/access-denied" element={<AccessDenied />} />
+            <Route path="/id-card/:cardId" element={<PublicIdCard />} />
 
             {/* Protected Area Layout */}
             <Route element={<ProtectedRoute />}>
@@ -117,6 +120,14 @@ function App() {
                   element={
                     <RoleProtectedRoute allowedRoles={['DONOR']}>
                       <MedicalEligibility />
+                    </RoleProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/my-id-card"
+                  element={
+                    <RoleProtectedRoute allowedRoles={['DONOR']}>
+                      <MyIdCard />
                     </RoleProtectedRoute>
                   }
                 />

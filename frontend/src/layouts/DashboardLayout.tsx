@@ -16,6 +16,7 @@ import {
   ShieldExclamationIcon,
   BellIcon,
   MegaphoneIcon,
+  IdentificationIcon,
 } from '@heroicons/react/24/outline';
 
 export const DashboardLayout: React.FC = () => {
@@ -58,6 +59,7 @@ export const DashboardLayout: React.FC = () => {
         { name: 'Host Donation Camp', path: '/camps', icon: MegaphoneIcon },
       ],
       DONOR: [
+        { name: 'Digital ID Card', path: '/my-id-card', icon: IdentificationIcon },
         { name: 'Donation History', path: '/donations', icon: ClipboardDocumentCheckIcon },
         { name: 'Medical Eligibility', path: '/eligibility', icon: ClipboardDocumentCheckIcon },
         { name: 'Camps', path: '/camps', icon: MapIcon },
