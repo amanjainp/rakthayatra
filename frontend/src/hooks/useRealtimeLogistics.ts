@@ -6,27 +6,27 @@ const PENDING_REQ_OPS_KEY = 'll_pending_requisition_ops';
 
 type PendingRequisitionOp =
   | {
-      id: string;
-      type: 'CREATE';
-      localId: string;
-      payload: {
-        targetBloodBankId: string;
-        bloodGroup: string;
-        unitsRequired: number;
-        urgency?: 'NORMAL' | 'EMERGENCY';
-        message?: string;
-      };
-    }
-  | {
-      id: string;
-      type: 'PROCESS';
-      payload: {
-        requestId: string;
-        action: 'ACCEPT' | 'DECLINE';
-        allocatedUnits?: number;
-        responseNotes?: string;
-      };
+    id: string;
+    type: 'CREATE';
+    localId: string;
+    payload: {
+      targetBloodBankId: string;
+      bloodGroup: string;
+      unitsRequired: number;
+      urgency?: 'NORMAL' | 'EMERGENCY';
+      message?: string;
     };
+  }
+  | {
+    id: string;
+    type: 'PROCESS';
+    payload: {
+      requestId: string;
+      action: 'ACCEPT' | 'DECLINE';
+      allocatedUnits?: number;
+      responseNotes?: string;
+    };
+  };
 
 const getPendingReqOps = (): PendingRequisitionOp[] => {
   try {
@@ -43,7 +43,7 @@ const enqueuePendingReqOp = (op: PendingRequisitionOp) => {
     const ops = getPendingReqOps().filter((o) => o.id !== op.id);
     ops.push(op);
     localStorage.setItem(PENDING_REQ_OPS_KEY, JSON.stringify(ops));
-  } catch {}
+  } catch { }
 };
 
 let isFlushingReqOps = false;
@@ -69,7 +69,7 @@ const flushPendingReqOps = async (queryClient?: any): Promise<void> => {
                 item.id === op.localId ? { ...item, ...res.data.data, id: serverId } : item
               );
               localStorage.setItem('ll_cached_requisitions', JSON.stringify(updated));
-            } catch {}
+            } catch { }
           }
           syncedAny = true;
         } else if (op.type === 'PROCESS') {
@@ -92,7 +92,7 @@ const flushPendingReqOps = async (queryClient?: any): Promise<void> => {
                   : r
               );
               localStorage.setItem('ll_cached_requisitions', JSON.stringify(refreshed));
-            } catch {}
+            } catch { }
           }
           syncedAny = true;
         }
@@ -103,7 +103,7 @@ const flushPendingReqOps = async (queryClient?: any): Promise<void> => {
 
     try {
       localStorage.setItem(PENDING_REQ_OPS_KEY, JSON.stringify(remaining));
-    } catch {}
+    } catch { }
 
     if (syncedAny && queryClient) {
       queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
@@ -123,7 +123,7 @@ const notifyReqUpdate = () => {
   try {
     window.dispatchEvent(new Event('ll_requisitions_updated'));
     reqBroadcastChannel?.postMessage({ type: 'REQ_SYNC' });
-  } catch {}
+  } catch { }
 };
 
 const ensureReqSyncListeners = (queryClient: any) => {
@@ -138,7 +138,7 @@ const ensureReqSyncListeners = (queryClient: any) => {
       try {
         client.invalidateQueries({ queryKey: ['hospital-requisitions'] });
         client.invalidateQueries({ queryKey: ['bloodbank-incoming-requisitions'] });
-      } catch {}
+      } catch { }
     });
   };
 
@@ -151,7 +151,7 @@ const ensureReqSyncListeners = (queryClient: any) => {
     try {
       reqBroadcastChannel = new BroadcastChannel('lifelink_logistics_sync');
       reqBroadcastChannel.onmessage = () => invalidateAll();
-    } catch {}
+    } catch { }
   }
 };
 
@@ -575,7 +575,7 @@ export const useHospitalRequisitions = () => {
       const merged = Array.from(map.values());
       try {
         localStorage.setItem('ll_cached_requisitions', JSON.stringify(merged));
-      } catch {}
+      } catch { }
 
       return merged;
     },
@@ -583,7 +583,7 @@ export const useHospitalRequisitions = () => {
       try {
         const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
         if (Array.isArray(cached) && cached.length > 0) return cached;
-      } catch {}
+      } catch { }
       return DEFAULT_DEMO_REQUISITIONS;
     },
     refetchInterval: 15000, // Rapid background sync every 3s
@@ -704,7 +704,7 @@ export const useCreateHospitalRequisition = () => {
               'll_cached_requisitions',
               JSON.stringify(cached.filter((item: any) => item.id !== localId))
             );
-          } catch {}
+          } catch { }
           throw err;
         }
         enqueuePendingReqOp({
@@ -750,14 +750,15 @@ export const useEmergencyBroadcast = () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['bloodRequests'] });
       const count = data.data?.alertedDonorsCount || 0;
+      const radiusLabel = variables?.radiusKm ? ` within ${variables.radiusKm} km` : '';
       if (count > 0) {
         toast.success(
-          `Emergency alert sent to ${count} active compatible donor${count === 1 ? '' : 's'} within ${variables.radiusKm} km!`,
+          `Emergency alert sent to ${count} active compatible donor${count === 1 ? '' : 's'}${radiusLabel}!`,
           { duration: 5000 }
         );
       } else {
         toast(
-          `Emergency broadcast saved, but 0 active compatible donors are currently available within ${variables.radiusKm} km. Try expanding the radius.`,
+          `Emergency broadcast saved, but 0 active compatible donors are currently available${radiusLabel}. Try expanding the radius.`,
           { duration: 6000, icon: 'ℹ️' }
         );
       }
@@ -951,7 +952,7 @@ export const useIncomingBloodBankRequisitions = () => {
             },
           }));
         }
-      } catch {}
+      } catch { }
       return DEFAULT_DEMO_INCOMING_REQUISITIONS;
     },
     refetchInterval: 15000,
@@ -1031,21 +1032,21 @@ export const useProcessRequisition = () => {
           const list = old ? [...old] : [];
           return list.map((r) =>
             r.id === payload.requestId ||
-            (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
-            (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
+              (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
+              (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
               ? {
-                  ...r,
-                  status: updatedStatus,
-                  allocatedUnits,
-                  responseNotes: notes,
-                  allocatedBloodBank: {
-                    id: 'demo-bloodbank-profile-1',
-                    name: 'City Central Blood Bank',
-                    phone: '+919988776655',
-                    address: 'Vyalikaval, Bengaluru',
-                    city: 'Bengaluru',
-                  },
-                }
+                ...r,
+                status: updatedStatus,
+                allocatedUnits,
+                responseNotes: notes,
+                allocatedBloodBank: {
+                  id: 'demo-bloodbank-profile-1',
+                  name: 'City Central Blood Bank',
+                  phone: '+919988776655',
+                  address: 'Vyalikaval, Bengaluru',
+                  city: 'Bengaluru',
+                },
+              }
               : r
           );
         });
@@ -1055,14 +1056,14 @@ export const useProcessRequisition = () => {
           const list = old ? [...old] : [];
           return list.map((r) =>
             r.id === payload.requestId ||
-            (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
-            (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
+              (payload.requestId.startsWith('req-demo-') && r.id?.startsWith('req-demo-')) ||
+              (r.locationName === 'Apollo Hospital Specialities' && r.status === 'PENDING')
               ? {
-                  ...r,
-                  status: updatedStatus,
-                  allocatedUnits,
-                  responseNotes: notes,
-                }
+                ...r,
+                status: updatedStatus,
+                allocatedUnits,
+                responseNotes: notes,
+              }
               : r
           );
         });
@@ -1209,7 +1210,7 @@ export const useMyAppointments = () => {
       const merged = Array.from(map.values());
       try {
         localStorage.setItem('ll_cached_appointments', JSON.stringify(merged));
-      } catch {}
+      } catch { }
 
       return merged;
     },
@@ -1217,7 +1218,7 @@ export const useMyAppointments = () => {
       try {
         const cached = JSON.parse(localStorage.getItem('ll_cached_appointments') || '[]');
         if (Array.isArray(cached) && cached.length > 0) return cached;
-      } catch {}
+      } catch { }
       return DEFAULT_DEMO_APPOINTMENTS;
     },
     refetchInterval: 10000,

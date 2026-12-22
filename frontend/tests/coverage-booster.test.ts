@@ -50,6 +50,11 @@ jest.mock('react-hot-toast', () => {
 
 import { apiClient } from '../src/services/api';
 jest.mock('../src/services/api', () => ({
+  getStoredToken: jest.fn().mockReturnValue('mock-token-123'),
+  setStoredToken: jest.fn(),
+  getStoredUserRaw: jest.fn().mockReturnValue(JSON.stringify({ id: 'usr-1', role: 'DONOR' })),
+  setStoredUserRaw: jest.fn(),
+  clearStoredAuth: jest.fn(),
   apiClient: {
     get: jest.fn().mockResolvedValue({
       data: {
@@ -62,6 +67,7 @@ jest.mock('../src/services/api', () => ({
     }),
     post: jest.fn().mockResolvedValue({ data: { success: true, data: {} } }),
     put: jest.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+    patch: jest.fn().mockResolvedValue({ data: { success: true, data: {} } }),
     delete: jest.fn().mockResolvedValue({ data: { success: true, data: {} } }),
   },
 }));

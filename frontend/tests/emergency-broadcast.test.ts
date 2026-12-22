@@ -116,15 +116,18 @@ describe('useEmergencyBroadcast Regression Tests', () => {
   it('should display success toast with alerted donor count on success', () => {
     useEmergencyBroadcast();
 
-    capturedMutationOptions.onSuccess({
-      data: {
-        alertedDonorsCount: 3,
-      },
-    });
-
-    expect(toast.success).toHaveBeenCalledWith(
-      '🚨 Emergency alert dispatched to 3 active donors!',
-      { duration: 5000 }
+        capturedMutationOptions.onSuccess(
+          {
+            data: {
+              alertedDonorsCount: 3,
+            },
+          },
+    { bloodGroup: 'O_POS', unitsRequired: 2, radiusKm: 25 }
     );
-  });
+
+  expect(toast.success).toHaveBeenCalledWith(
+    'Emergency alert sent to 3 active compatible donors within 25 km!',
+    { duration: 5000 }
+  );
+});
 });

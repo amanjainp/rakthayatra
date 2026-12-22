@@ -90,8 +90,23 @@ describe('Validation Schemas Unit Tests', () => {
         dob: '1995-10-10',
         bloodGroup: 'O_POS',
         consentGiven: true,
+        emergencyContactName: 'Jane Doe',
+        emergencyContactRelation: 'Spouse',
+        emergencyContactPhone: '9876543211',
       });
       expect(validDonor.success).toBe(true);
+
+      const missingEmergencyContact = registerSchema.safeParse({
+        email: 'donor@link.org',
+        password: 'Password123!',
+        role: 'DONOR',
+        fullName: 'John Doe',
+        phone: '9876543210',
+        dob: '1995-10-10',
+        bloodGroup: 'O_POS',
+        consentGiven: true,
+      });
+      expect(missingEmergencyContact.success).toBe(false);
 
       const invalidConsent = registerSchema.safeParse({
         email: 'donor@link.org',
