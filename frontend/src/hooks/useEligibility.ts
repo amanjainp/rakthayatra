@@ -4,8 +4,9 @@ import toast from 'react-hot-toast';
 
 export interface EligibilityStatus {
   isEligible: boolean;
-  nextEligibleDate?: string;
-  lastDonationDate?: string;
+  nextEligibleDate?: string | null;
+  lastDonationDate?: string | null;
+  reasons?: string[];
 }
 
 export const useEligibility = (donorId?: string) => {
@@ -21,6 +22,7 @@ export const useEligibility = (donorId?: string) => {
           isEligible: true,
           nextEligibleDate: null,
           lastDonationDate: null,
+          reasons: [],
         }) as EligibilityStatus;
       } catch {
         return null;
@@ -51,18 +53,37 @@ export const useEligibility = (donorId?: string) => {
       return res.data;
     },
     onSuccess: (resData) => {
+      const evaluated = resData?.data?.eligibility as EligibilityStatus | undefined;
+
+      if (evaluated && donorId) {
+        queryClient.setQueryData(['eligibility', donorId], evaluated);
+      }
       queryClient.invalidateQueries({ queryKey: ['eligibility'] });
       queryClient.invalidateQueries({ queryKey: ['donorDashboard'] });
-      
-      const isEligible = resData?.data?.eligibility?.isEligible;
-      if (isEligible) {
-        toast.success('Congratulations! You are medically eligible to donate blood.');
+
+      if (evaluated?.isEligible) {
+        toast.success('Assessment Passed! You are medically eligible to donate blood.');
       } else {
-        toast.error('You are currently deferred from blood donation due to safety standards.');
+        const primaryReason = evaluated?.reasons?.[0];
+        const nextDateStr = evaluated?.nextEligibleDate
+          ? ` Next eligible date: ${new Date(evaluated.nextEligibleDate).toLocaleDateString()}.`
+          : '';
+        toast(
+          primaryReason
+            ? `Assessment Evaluated — Temporarily Deferred: ${primaryReason}${nextDateStr}`
+            : `Assessment Evaluated — Temporarily deferred under blood safety guidelines.${nextDateStr}`,
+          {
+            icon: '⏳',
+            duration: 6000,
+          }
+        );
       }
     },
     onError: (err: any) => {
-      const errorMsg = err?.response?.data?.error?.message || err?.message || 'Failed to submit medical eligibility screening.';
+      const errorMsg =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        'Failed to submit medical eligibility screening.';
       toast.error(`Submission Failed: ${errorMsg}`);
     },
   });

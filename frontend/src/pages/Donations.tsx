@@ -23,7 +23,6 @@ import {
   DEFAULT_DEMO_FACILITIES,
 } from '../hooks/useRealtimeLogistics';
 import { useDonations } from '../hooks/useDonations';
-import { downloadCertificatePDF } from '../utils/generateCertificatePDF';
 import toast from 'react-hot-toast';
 
 export const Donations: React.FC = () => {
@@ -214,8 +213,9 @@ export const Donations: React.FC = () => {
     setSelectedAppointmentForIncomplete(null);
   };
 
-  const handleDownloadCertificate = (item: any) => {
+  const handleDownloadCertificate = async (item: any) => {
     try {
+      const { downloadCertificatePDF } = await import('../utils/generateCertificatePDF');
       const certRef = `LL-CERT-${Math.floor(100000 + Math.random() * 900000)}`;
       downloadCertificatePDF({
         donorName: item.donorName || (user?.role === 'DONOR' ? user.fullName : 'Aman Jain P'),

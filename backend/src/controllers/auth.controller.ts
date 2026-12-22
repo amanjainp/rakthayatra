@@ -120,6 +120,24 @@ export class AuthController {
         });
       }
 
+      if (error?.code === 'P2002') {
+        const target = Array.isArray(error?.meta?.target) ? error.meta.target.join(', ') : String(error?.meta?.target || '');
+        const friendlyMsg = target.includes('phone')
+          ? 'This phone number is already registered with another account.'
+          : target.includes('licenseNumber')
+          ? 'This license number is already registered with another facility.'
+          : target.includes('email')
+          ? 'This email address is already registered.'
+          : 'An account with these details already exists.';
+        return res.status(409).json({
+          success: false,
+          error: {
+            code: 'CONFLICT',
+            message: friendlyMsg,
+          },
+        });
+      }
+
       logger.error(`Registration controller error: ${error.message}`);
       return res.status(400).json({
         success: false,
@@ -144,6 +162,12 @@ export class AuthController {
 
       setRefreshTokenCookie(res, refreshToken);
 
+      const displayName =
+        user.donorProfile?.fullName ||
+        user.hospitalProfile?.name ||
+        user.bloodBankProfile?.name ||
+        user.email.split('@')[0];
+
       return res.status(200).json({
         success: true,
         message: 'Login successful.',
@@ -152,8 +176,13 @@ export class AuthController {
           user: {
             id: user.id,
             email: user.email,
+            fullName: displayName,
+            phoneNumber: user.donorProfile?.phone || user.hospitalProfile?.phone || user.bloodBankProfile?.phone,
             role: user.role.name,
             status: user.status,
+            donorProfile: user.donorProfile || undefined,
+            hospitalProfile: user.hospitalProfile || undefined,
+            bloodBankProfile: user.bloodBankProfile || undefined,
           },
         },
       });

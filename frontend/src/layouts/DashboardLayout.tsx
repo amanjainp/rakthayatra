@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { ROLE_DASHBOARDS } from '../constants';
 import { useNotifications } from '../hooks/useNotifications';
+import { Loader } from '../components/Loader';
 import {
   HomeIcon,
   UserIcon,
@@ -72,6 +73,27 @@ export const DashboardLayout: React.FC = () => {
     return [...commonLinks, ...(roleLinks[user?.role || 'DONOR'] || [])];
   };
 
+  // Prefetch lazy route chunks on hover/focus for instant transitions
+  const prefetchRoute = (path: string) => {
+    switch (path) {
+      case '/emergency-map':
+        import('../pages/EmergencyMap').catch(() => {});
+        break;
+      case '/camps':
+        import('../pages/DonationCamps').catch(() => {});
+        break;
+      case '/donations':
+        import('../pages/Donations').catch(() => {});
+        break;
+      case '/admin/dashboard':
+        import('../pages/admin/AdminDashboard').catch(() => {});
+        break;
+      case '/admin/management':
+        import('../pages/admin/AdminManagement').catch(() => {});
+        break;
+    }
+  };
+
   const navLinks = getNavLinks();
 
   return (
@@ -119,6 +141,8 @@ export const DashboardLayout: React.FC = () => {
               key={link.path}
               to={link.path}
               onClick={() => setIsSidebarOpen(false)}
+              onMouseEnter={() => prefetchRoute(link.path)}
+              onFocus={() => prefetchRoute(link.path)}
               className={`flex items-center space-x-3 px-3 py-3 rounded-xl text-sm font-semibold transition-all duration-200 group
                 ${
                   isActive(link.path)
@@ -265,7 +289,15 @@ export const DashboardLayout: React.FC = () => {
 
         {/* Content Outlet Container */}
         <main className="flex-1 p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="min-h-[45vh] flex items-center justify-center">
+                <Loader size="md" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
 
         {/* Platform Footer */}

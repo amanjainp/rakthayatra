@@ -24,7 +24,7 @@ export class MedicalEligibilityService {
     donorProfileId: string,
     answers: QuestionnaireAnswers,
     userId?: string
-  ): Promise<MedicalEligibility> {
+  ): Promise<MedicalEligibility & { reasons?: string[]; lastDonationDate?: Date | null }> {
     if (answers.weight <= 0) {
       throw new BadRequestError('Weight parameter must be a positive number.');
     }
@@ -150,7 +150,11 @@ export class MedicalEligibilityService {
 
       logger.info(`[AUDIT] Action: SUBMIT_MEDICAL_QUESTIONNAIRE | User: ${userId || 'System'} | Details: ${JSON.stringify({ donorProfileId, isEligible, reasons })}`);
 
-      return record;
+      return {
+        ...record,
+        reasons,
+        lastDonationDate: donor.lastDonationDate,
+      };
     });
 
     if (evaluated && evaluated.answers) {
@@ -171,11 +175,16 @@ export class MedicalEligibilityService {
   /**
    * Retrieves donor medical eligibility state.
    */
-  async getDonorEligibility(donorProfileId: string): Promise<MedicalEligibility | null> {
+  async getDonorEligibility(donorProfileId: string): Promise<(MedicalEligibility & { reasons?: string[]; lastDonationDate?: Date | null }) | null> {
     const eligibilityRepo = new MedicalEligibilityRepository(prisma);
-    const record = await eligibilityRepo.findByDonorId(donorProfileId);
+    const [record, donor] = await Promise.all([
+      eligibilityRepo.findByDonorId(donorProfileId),
+      prisma.donorProfile.findUnique({ where: { id: donorProfileId }, select: { lastDonationDate: true } }),
+    ]);
 
-    if (record && record.answers) {
+    if (!record) return null;
+
+    if (record.answers) {
       try {
         const decryptedStr = decryptData(record.answers);
         record.answers = JSON.parse(decryptedStr);
@@ -186,7 +195,31 @@ export class MedicalEligibilityService {
         }
       }
     }
-    return record;
+
+    // Recompute active deferral reasons so the UI can explain why a donor is deferred
+    const reasons: string[] = [];
+    const ans = (record.answers || {}) as Partial<QuestionnaireAnswers>;
+    if (typeof ans.weight === 'number' && ans.weight < 50) {
+      reasons.push('Weight is below the minimum threshold of 50 kg.');
+    } else if (typeof ans.weight === 'number' && ans.weight > 150) {
+      reasons.push('Weight exceeds the maximum threshold of 150 kg.');
+    }
+    if (ans.hasInfections) reasons.push('Active infection reported in the last 6 months.');
+    if (ans.recentTattooOrPiercing) reasons.push('Recent body tattoo or piercing requires 180 days deferral.');
+    if (ans.recentSurgery) reasons.push('Recent major surgery requires 180 days deferral.');
+    if (ans.isPregnantOrBreastfeeding) reasons.push('Pregnancy or lactation period requires 365 days deferral.');
+    if (donor?.lastDonationDate) {
+      const diffDays = (Date.now() - new Date(donor.lastDonationDate).getTime()) / (1000 * 60 * 60 * 24);
+      if (diffDays < 90) {
+        reasons.push('Minimum 90-day interval since last donation has not elapsed.');
+      }
+    }
+
+    return {
+      ...record,
+      reasons,
+      lastDonationDate: donor?.lastDonationDate ?? null,
+    };
   }
 
   /**

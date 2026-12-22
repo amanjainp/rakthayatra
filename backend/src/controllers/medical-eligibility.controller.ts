@@ -153,9 +153,10 @@ export class MedicalEligibilityController {
                     where: { userId: donorProfileId },
                   });
                 }
-              } else {
+              }
+              if (!donor && req.user?.userId) {
                 donor = await prisma.donorProfile.findFirst({
-                  where: { userId: req.user?.userId },
+                  where: { userId: req.user.userId },
                 });
               }
             } catch (dbErr: any) {

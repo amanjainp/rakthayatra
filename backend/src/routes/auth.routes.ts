@@ -9,7 +9,7 @@ const router = Router();
 // Endpoint-specific Rate Limiters
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 mins
-  max: 5, // Limit 5 logins per window per IP
+  max: 60, // Allow normal multi-account logins & testing while preventing abuse
   message: {
     success: false,
     error: {
@@ -21,7 +21,7 @@ const loginLimiter = rateLimit({
 
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 3, // Limit 3 accounts per hour per IP
+  max: 30, // Generous limit for shared IPs and development testing
   message: {
     success: false,
     error: {
@@ -33,7 +33,7 @@ const registerLimiter = rateLimit({
 
 const otpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 30,
   message: {
     success: false,
     error: {
@@ -45,7 +45,7 @@ const otpLimiter = rateLimit({
 
 const passwordResetLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  max: 20,
   message: {
     success: false,
     error: {

@@ -29,7 +29,6 @@ import { useAuth } from '../../hooks/useAuth';
 import { Modal } from '../../components/ui/Modal';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { downloadCertificatePDF } from '../../utils/generateCertificatePDF';
 import { useCamps, getAttendedCampIds } from '../../hooks/useCamps';
 import toast from 'react-hot-toast';
 import {
@@ -202,8 +201,9 @@ export const DonorDashboard: React.FC = () => {
     }
   };
 
-  const downloadCertificate = (apt?: any) => {
+  const downloadCertificate = async (apt?: any) => {
     try {
+      const { downloadCertificatePDF } = await import('../../utils/generateCertificatePDF');
       const targetApt =
         apt || myAppointments.find((a) => a.status === 'COMPLETED');
       const facilityName = targetApt
@@ -465,7 +465,9 @@ export const DonorDashboard: React.FC = () => {
                     <p className="text-xs text-slate-200 mt-2">
                       Urgently Requires:{' '}
                       <strong className="text-rose-400 font-bold">{alert.unitsRequired} Units</strong> of{' '}
-                      <strong className="text-white font-bold">{alert.bloodGroup.replace('_', '+')}</strong>
+                      <strong className="text-white font-bold">
+                        {alert.bloodGroup.replace('_POS', '+').replace('_NEG', '-').replace('_', ' ')}
+                      </strong>
                     </p>
                     {alert.message && (
                       <p className="text-[11px] text-rose-200 italic mt-1 bg-rose-950/40 p-2 rounded-lg border border-rose-500/20">

@@ -586,7 +586,7 @@ export const useHospitalRequisitions = () => {
       } catch {}
       return DEFAULT_DEMO_REQUISITIONS;
     },
-    refetchInterval: 3000, // Rapid background sync every 3s
+    refetchInterval: 15000, // Rapid background sync every 3s
     refetchOnWindowFocus: true,
   });
 };
@@ -695,6 +695,18 @@ export const useCreateHospitalRequisition = () => {
         }
         return { ...res.data, syncedToServer: true };
       } catch (err: any) {
+        const status = err?.response?.status;
+        // Surface real client/auth errors (400/401/403) instead of pretending the server is asleep
+        if (status && status >= 400 && status < 500) {
+          try {
+            const cached = JSON.parse(localStorage.getItem('ll_cached_requisitions') || '[]');
+            localStorage.setItem(
+              'll_cached_requisitions',
+              JSON.stringify(cached.filter((item: any) => item.id !== localId))
+            );
+          } catch {}
+          throw err;
+        }
         enqueuePendingReqOp({
           id: `create-${localId}`,
           type: 'CREATE',
@@ -729,15 +741,26 @@ export const useEmergencyBroadcast = () => {
       radiusKm: number;
       message?: string;
     }) => {
-      const res = await apiClient.post('/requests/emergency-broadcast', payload, { timeout: 6000 });
+      const res = await apiClient.post('/requests/emergency-broadcast', payload, { timeout: 15000 });
       return res.data;
     },
-    onSuccess: (data: any) => {
+    onSuccess: (data: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ['hospital-requisitions'] });
-      toast.success(
-        `🚨 Emergency alert dispatched to ${data.data?.alertedDonorsCount || 0} active donors!`,
-        { duration: 5000 }
-      );
+      queryClient.invalidateQueries({ queryKey: ['donor-emergency-alerts'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['bloodRequests'] });
+      const count = data.data?.alertedDonorsCount || 0;
+      if (count > 0) {
+        toast.success(
+          `Emergency alert sent to ${count} active compatible donor${count === 1 ? '' : 's'} within ${variables.radiusKm} km!`,
+          { duration: 5000 }
+        );
+      } else {
+        toast(
+          `Emergency broadcast saved, but 0 active compatible donors are currently available within ${variables.radiusKm} km. Try expanding the radius.`,
+          { duration: 6000, icon: 'ℹ️' }
+        );
+      }
     },
     onError: (err: any) => {
       toast.error(getErrorMessage(err, 'Failed to broadcast emergency alert'));
@@ -931,7 +954,7 @@ export const useIncomingBloodBankRequisitions = () => {
       } catch {}
       return DEFAULT_DEMO_INCOMING_REQUISITIONS;
     },
-    refetchInterval: 3000,
+    refetchInterval: 15000,
   });
 };
 
@@ -1418,10 +1441,11 @@ export const useDonorEmergencyAlerts = () => {
   return useQuery({
     queryKey: ['donor-emergency-alerts'],
     queryFn: async () => {
-      const res = await apiClient.get('/requests/donor-emergency-alerts');
+      const res = await apiClient.get('/requests/donor-emergency-alerts', { timeout: 10000 });
       return (res.data?.data || []) as DonorEmergencyAlert[];
     },
-    refetchInterval: 10000,
+    placeholderData: (prev) => prev,
+    refetchInterval: 15000,
   });
 };
 

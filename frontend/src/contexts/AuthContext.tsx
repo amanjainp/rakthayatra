@@ -1,6 +1,13 @@
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
 import { User, AuthResponse, Role } from '../types';
-import { apiClient } from '../services/api';
+import {
+  apiClient,
+  getStoredToken,
+  setStoredToken,
+  getStoredUserRaw,
+  setStoredUserRaw,
+  clearStoredAuth,
+} from '../services/api';
 import { ACCESS_TOKEN_KEY, USER_KEY } from '../constants';
 
 export const DEMO_PROFILES: Record<Role, { user: User; token: string }> = {
@@ -21,7 +28,7 @@ export const DEMO_PROFILES: Record<Role, { user: User; token: string }> = {
         latitude: 13.0235,
         longitude: 77.5468,
         isAvailable: true,
-        lastDonationDate: new Date(Date.now() - 45 * 86400000).toISOString(),
+        lastDonationDate: new Date(Date.now() - 100 * 86400000).toISOString(),
         consentDpdp: true,
         publicCardId: 'demo-donor-card-aman',
         isCardPublic: true,
@@ -143,15 +150,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const formatted = formatUserObject(u);
     setUser(formatted);
     if (formatted) {
-      localStorage.setItem(USER_KEY, JSON.stringify(formatted));
+      setStoredUserRaw(JSON.stringify(formatted));
     } else {
-      localStorage.removeItem(USER_KEY);
+      clearStoredAuth();
     }
   };
 
   const refreshUser = async () => {
     try {
-      const storedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
+      const storedToken = getStoredToken();
       if (storedToken && storedToken.startsWith('demo-token-')) {
         // Do not force logout for demo users while backend is waking up
         return;
@@ -164,7 +171,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } catch (err: any) {
       // Only logout if token is explicitly revoked/invalidated with 401
       if (err.response?.status === 401) {
-        const storedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
+        const storedToken = getStoredToken();
         if (!storedToken || !storedToken.startsWith('demo-token-')) {
           handleLogoutLocal();
         }
@@ -175,8 +182,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const handleLogoutLocal = () => {
     setUser(null);
     setToken(null);
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+    clearStoredAuth();
   };
 
   // Instant 1-click Demo Login (0 ms latency)
@@ -187,10 +193,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setUser(demo.user);
     setToken(demo.token);
     setIsLoading(false);
-    localStorage.setItem(ACCESS_TOKEN_KEY, demo.token);
-    localStorage.setItem(USER_KEY, JSON.stringify(demo.user));
+    setStoredToken(demo.token);
+    setStoredUserRaw(JSON.stringify(demo.user));
 
-    // Asynchronously ping backend to warm up free tier instance without blocking user
+    // Asynchronously authenticate against backend without blocking user
     const demoPasswords: Record<string, string> = {
       DONOR: 'Donor@1234',
       HOSPITAL: 'Hosp@1234',
@@ -201,8 +207,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (password) {
       apiClient.post('/auth/login', { email: demo.user.email, password })
         .then((res) => {
+          // Only apply if this tab is still logged into the same demo session
+          if (sessionStorage.getItem(ACCESS_TOKEN_KEY) !== demo.token) return;
           if (res.data?.data?.accessToken && res.data?.data?.user) {
-            localStorage.setItem(ACCESS_TOKEN_KEY, res.data.data.accessToken);
+            setStoredToken(res.data.data.accessToken);
             setToken(res.data.data.accessToken);
             setUserAndStore(res.data.data.user);
           }
@@ -213,13 +221,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  // Restore session from localStorage on mount
+  // Restore session per-tab from sessionStorage (falling back to localStorage for new tabs)
   useEffect(() => {
     const initializeAuth = async () => {
-      const storedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
-      const storedUser = localStorage.getItem(USER_KEY);
+      const storedToken = getStoredToken();
+      const storedUser = getStoredUserRaw();
 
       if (storedToken && storedUser) {
+        // Pin into this tab's sessionStorage so other tabs logging into other roles cannot overwrite it
+        try {
+          if (!sessionStorage.getItem(ACCESS_TOKEN_KEY)) {
+            sessionStorage.setItem(ACCESS_TOKEN_KEY, storedToken);
+          }
+          if (!sessionStorage.getItem(USER_KEY)) {
+            sessionStorage.setItem(USER_KEY, storedUser);
+          }
+        } catch {}
+
         setToken(storedToken);
         setUser(formatUserObject(JSON.parse(storedUser)));
         // Instantly unblock page rendering without waiting on network roundtrip
@@ -246,7 +264,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   const login = async (email: string, password: string): Promise<AuthResponse> => {
-    setIsLoading(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const matchedRole = (Object.keys(DEMO_PROFILES) as Role[]).find((r) => {
@@ -260,9 +277,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         response = await apiClient.post('/auth/login', { email, password }, { timeout: 7000 });
       } catch (networkOrTimeoutErr: any) {
         // If network times out, connection is refused, or cold-starting on Render, and email matches demo profile:
-        if (matchedRole) {
+        const isAuthFailure = networkOrTimeoutErr?.response?.status === 401 || networkOrTimeoutErr?.response?.status === 400;
+        if (matchedRole && !isAuthFailure) {
           const demo = DEMO_PROFILES[matchedRole];
-          localStorage.setItem(ACCESS_TOKEN_KEY, demo.token);
+          setStoredToken(demo.token);
           setToken(demo.token);
           setUserAndStore(demo.user);
           return {
@@ -282,27 +300,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         throw new Error('Authentication response is missing access token.');
       }
 
-      localStorage.setItem(ACCESS_TOKEN_KEY, authData.accessToken);
+      setStoredToken(authData.accessToken);
       setToken(authData.accessToken);
       setUserAndStore(authData.user);
+
+      // Hydrate full profile (donor/hospital/bloodBank) asynchronously in the background
+      refreshUser().catch(() => {});
 
       return response.data;
     } catch (err: any) {
       handleLogoutLocal();
       throw err;
-    } finally {
-      setIsLoading(false);
     }
   };
 
   const register = async (data: any): Promise<any> => {
-    setIsLoading(true);
-    try {
-      const response = await apiClient.post('/auth/register', data);
-      return response.data;
-    } finally {
-      setIsLoading(false);
-    }
+    const response = await apiClient.post('/auth/register', data, { timeout: 12000 });
+    return response.data;
   };
 
   const verifyOtp = async (email: string, code: string): Promise<any> => {
@@ -313,7 +327,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (response.data?.success && response.data?.data) {
         const authData = response.data.data;
         if (authData.accessToken && authData.user) {
-          localStorage.setItem(ACCESS_TOKEN_KEY, authData.accessToken);
+          setStoredToken(authData.accessToken);
           setToken(authData.accessToken);
           setUserAndStore(authData.user);
         }

@@ -78,12 +78,32 @@ export const MedicalEligibility: React.FC = () => {
                 </>
               )}
             </div>
-            {status.nextEligibleDate && (
-              <p className="text-xs text-slate-400 flex items-center gap-1.5 pt-2 border-t border-slate-800/60">
-                <Calendar className="w-4 h-4 text-slate-500" />
-                Next Eligible Donation Date: <span className="font-semibold text-rose-400">{new Date(status.nextEligibleDate).toLocaleDateString()}</span>
-              </p>
+            {status.reasons && status.reasons.length > 0 && !status.isEligible && (
+              <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/20 space-y-1">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-rose-400">
+                  Deferral Reason{status.reasons.length > 1 ? 's' : ''}
+                </span>
+                <ul className="text-xs text-slate-300 space-y-0.5 list-disc list-inside">
+                  {status.reasons.map((reason, idx) => (
+                    <li key={idx}>{reason}</li>
+                  ))}
+                </ul>
+              </div>
             )}
+            <div className="space-y-1 pt-2 border-t border-slate-800/60">
+              {status.lastDonationDate && (
+                <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-slate-500" />
+                  Last Recorded Donation: <span className="font-semibold text-slate-200">{new Date(status.lastDonationDate).toLocaleDateString()}</span>
+                </p>
+              )}
+              {status.nextEligibleDate && (
+                <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-slate-500" />
+                  Next Eligible Donation Date: <span className="font-semibold text-rose-400">{new Date(status.nextEligibleDate).toLocaleDateString()}</span>
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="p-6 rounded-2xl border border-slate-800/80 bg-slate-900/10 flex flex-col justify-between">
@@ -178,6 +198,9 @@ export const MedicalEligibility: React.FC = () => {
                 I declare that the information provided is correct, and I consent to share my health metrics under local DPDP data protection rules.
               </label>
             </div>
+            {errors.consentDpdp && (
+              <p className="text-xs font-semibold text-rose-500">{errors.consentDpdp.message as string}</p>
+            )}
           </div>
 
           <div className="flex justify-start">

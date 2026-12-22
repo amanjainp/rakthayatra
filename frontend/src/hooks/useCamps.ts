@@ -252,7 +252,7 @@ export const useCamps = (options?: { city?: string }) => {
       return cached as DonationCampItem[];
     },
     staleTime: 10000,
-    refetchInterval: 5000, // Sync every 5s so camps hosted by blood banks appear promptly on donor dashboards
+    refetchInterval: 20000, // Background sync every 20s (mutations invalidate immediately)
     refetchOnWindowFocus: true,
   });
 

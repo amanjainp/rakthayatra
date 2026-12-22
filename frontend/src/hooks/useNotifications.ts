@@ -24,7 +24,7 @@ export const useNotifications = () => {
         return [] as NotificationItem[];
       }
     },
-    refetchInterval: 10000, // Poll every 10s for real-time live updates
+    refetchInterval: 20000, // Poll every 20s for live updates without congesting requests
   });
 
   const markAsReadMutation = useMutation({

@@ -15,6 +15,8 @@ export class AuthService {
     details: any,
     ipAddress?: string,
   ): Promise<{ user: User; otp: string }> {
+    const normalizedEmail = email.trim().toLowerCase();
+
     // 1. Find role
     const role = await prisma.role.findUnique({
       where: { name: roleName.toUpperCase() },
@@ -29,21 +31,60 @@ export class AuthService {
 
     // 2. Check if email is already taken
     const existingUser = await prisma.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
     });
     if (existingUser) {
-      throw new Error('Email is already registered.');
+      throw new Error('This email address is already registered. Please sign in instead.');
+    }
+
+    // 2b. Pre-validate role-specific unique fields and DOB to return clear errors quickly
+    let parsedDob: Date | null = null;
+    if (role.name === 'DONOR') {
+      if (!details.fullName || !details.phone || !details.bloodGroup) {
+        throw new Error('Missing required donor profile fields (Full Name, Phone, and Blood Group).');
+      }
+      parsedDob = details.dob ? new Date(details.dob) : null;
+      if (!parsedDob || isNaN(parsedDob.getTime())) {
+        throw new Error('Please provide a valid Date of Birth.');
+      }
+      const existingPhone = await prisma.donorProfile.findUnique({
+        where: { phone: String(details.phone).trim() },
+      });
+      if (existingPhone) {
+        throw new Error('This phone number is already registered to another donor account.');
+      }
+    } else if (role.name === 'HOSPITAL') {
+      if (!details.name || !details.licenseNumber || !details.phone) {
+        throw new Error('Missing required hospital profile fields (Facility Name, License Number, and Phone).');
+      }
+      const existingLicense = await prisma.hospitalProfile.findUnique({
+        where: { licenseNumber: String(details.licenseNumber).trim() },
+      });
+      if (existingLicense) {
+        throw new Error('This hospital license number is already registered.');
+      }
+    } else if (role.name === 'BLOOD_BANK') {
+      if (!details.name || !details.licenseNumber || !details.phone) {
+        throw new Error('Missing required blood bank profile fields (Facility Name, License Number, and Phone).');
+      }
+      const existingLicense = await prisma.bloodBankProfile.findUnique({
+        where: { licenseNumber: String(details.licenseNumber).trim() },
+      });
+      if (existingLicense) {
+        throw new Error('This blood bank license number is already registered.');
+      }
     }
 
     // 3. Hash password
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(passwordRaw, salt);
+    const otp = generateOTP();
 
     // 4. Create user and profile in transaction
     const result = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
-          email,
+          email: normalizedEmail,
           passwordHash,
           roleId: role.id,
           status: UserStatus.ACTIVE,
@@ -51,16 +92,13 @@ export class AuthService {
       });
 
       if (role.name === 'DONOR') {
-        if (!details.fullName || !details.phone || !details.bloodGroup) {
-          throw new Error('Missing required donor profile fields.');
-        }
         await tx.donorProfile.create({
           data: {
             userId: user.id,
-            fullName: details.fullName,
+            fullName: String(details.fullName).trim(),
             gender: details.gender || 'Not Specified',
-            dob: new Date(details.dob),
-            phone: details.phone,
+            dob: parsedDob!,
+            phone: String(details.phone).trim(),
             bloodGroup: details.bloodGroup as BloodGroup,
             address: details.address || 'Unknown',
             latitude: parseFloat(details.latitude) || 0.0,
@@ -68,21 +106,18 @@ export class AuthService {
             consentGiven: details.consentGiven === true,
             consentDate: details.consentGiven === true ? new Date() : null,
             isCardPublic: details.isCardPublic !== false,
-            emergencyContactName: details.emergencyContactName || null,
-            emergencyContactRelation: details.emergencyContactRelation || null,
-            emergencyContactPhone: details.emergencyContactPhone || null,
+            emergencyContactName: details.emergencyContactName ? String(details.emergencyContactName).trim() : null,
+            emergencyContactRelation: details.emergencyContactRelation ? String(details.emergencyContactRelation).trim() : null,
+            emergencyContactPhone: details.emergencyContactPhone ? String(details.emergencyContactPhone).trim() : null,
           },
         });
       } else if (role.name === 'HOSPITAL') {
-        if (!details.name || !details.licenseNumber || !details.phone) {
-          throw new Error('Missing required hospital profile fields.');
-        }
         await tx.hospitalProfile.create({
           data: {
             userId: user.id,
-            name: details.name,
-            licenseNumber: details.licenseNumber,
-            phone: details.phone,
+            name: String(details.name).trim(),
+            licenseNumber: String(details.licenseNumber).trim(),
+            phone: String(details.phone).trim(),
             address: details.address || 'Unknown',
             city: details.city || 'Unknown',
             latitude: parseFloat(details.latitude) || 0.0,
@@ -90,15 +125,12 @@ export class AuthService {
           },
         });
       } else if (role.name === 'BLOOD_BANK') {
-        if (!details.name || !details.licenseNumber || !details.phone) {
-          throw new Error('Missing required blood bank profile fields.');
-        }
         await tx.bloodBankProfile.create({
           data: {
             userId: user.id,
-            name: details.name,
-            licenseNumber: details.licenseNumber,
-            phone: details.phone,
+            name: String(details.name).trim(),
+            licenseNumber: String(details.licenseNumber).trim(),
+            phone: String(details.phone).trim(),
             address: details.address || 'Unknown',
             city: details.city || 'Unknown',
             latitude: parseFloat(details.latitude) || 0.0,
@@ -106,10 +138,6 @@ export class AuthService {
           },
         });
       }
-
-      // Generate OTP and save to cache
-      const otp = generateOTP();
-      await cacheService.set(`otp:${email}`, otp, 300); // 5 min TTL
 
       // Create explicit user consent log
       await tx.userConsent.create({
@@ -136,6 +164,11 @@ export class AuthService {
       return { user, otp };
     });
 
+    // Store OTP in cache outside DB transaction (non-blocking if cache is slow)
+    cacheService.set(`otp:${normalizedEmail}`, otp, 300).catch((err) => {
+      logger.warn(`Failed to cache registration OTP: ${err?.message}`);
+    });
+
     logger.info(`[AUDIT] Action: USER_REGISTER | User: ${result.user.id} | Role: ${role.name}`);
 
     return result;
@@ -145,11 +178,17 @@ export class AuthService {
     email: string,
     passwordRaw: string,
     ipAddress?: string,
-  ): Promise<{ accessToken: string; refreshToken: string; user: User & { role: Role } }> {
+  ): Promise<{ accessToken: string; refreshToken: string; user: User & { role: Role; donorProfile?: any; hospitalProfile?: any; bloodBankProfile?: any } }> {
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const user = await prisma.user.findUnique({
-        where: { email },
-        include: { role: true },
+        where: { email: normalizedEmail },
+        include: {
+          role: true,
+          donorProfile: true,
+          hospitalProfile: true,
+          bloodBankProfile: true,
+        },
       });
 
       if (!user || user.deletedAt) {

@@ -293,7 +293,7 @@ export const useAiDonorMatches = (
     },
     initialData: () => scoreDonorCandidatesLocally(normalizedGroup, radiusKm, urgency),
     staleTime: 15000,
-    refetchInterval: 10000,
+    refetchInterval: 25000,
   });
 };
 
@@ -502,6 +502,6 @@ export const useLiveBloodAvailability = (bloodGroup?: string) => {
     },
     initialData: () => buildLocalLiveAvailability(normalizedGroup),
     staleTime: 10000,
-    refetchInterval: 5000,
+    refetchInterval: 20000,
   });
 };

@@ -144,7 +144,9 @@ export const Register: React.FC = () => {
         (err.response?.data?.error?.details && Array.isArray(err.response.data.error.details)
           ? err.response.data.error.details.map((d: any) => d.message).join(', ')
           : null) ||
-        (err.message === 'Network Error'
+        (err.code === 'ECONNABORTED' || err.message?.includes('timeout')
+          ? 'Registration request timed out. Please check your connection and try again.'
+          : err.message === 'Network Error'
           ? 'Unable to reach API server. Please check connection or verify backend is online.'
           : err.message) ||
         'Registration failed. Please try again.';
@@ -152,6 +154,12 @@ export const Register: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const onInvalidSubmit = (formErrors: Record<string, any>) => {
+    const firstKey = Object.keys(formErrors)[0];
+    const firstMsg = firstKey ? formErrors[firstKey]?.message : null;
+    toast.error(firstMsg || 'Please complete all required fields highlighted in the form.');
   };
 
   const handleRoleSelect = (role: RegisterFormInputs['role']) => {
@@ -200,7 +208,7 @@ export const Register: React.FC = () => {
       )}
 
       {step === 2 && (
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit, onInvalidSubmit)} className="space-y-4">
           {/* Header to change role */}
           <div className="flex justify-between items-center bg-slate-950 border border-slate-800/80 px-4 py-2.5 rounded-xl">
             <span className="text-xs text-slate-400 font-semibold">
@@ -272,8 +280,12 @@ export const Register: React.FC = () => {
               {...formRegister('password')}
               className={`w-full bg-slate-950 border border-slate-800 focus:border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-rose-500/50 transition-all`}
             />
-            {errors.password && (
+            {errors.password ? (
               <p className="text-[10px] font-semibold text-rose-500">{errors.password.message}</p>
+            ) : (
+              <p className="text-[10px] text-slate-500">
+                Min 8 characters with uppercase, lowercase, number, and special character (e.g. Donor@123).
+              </p>
             )}
           </div>
 
