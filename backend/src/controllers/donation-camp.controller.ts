@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { donationCampService } from '../services/donation-camp.service';
+import { eraktkoshService } from '../services/eraktkosh.service';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from '../errors/app-error';
 import { PrismaClient } from '@prisma/client';
@@ -329,6 +330,66 @@ export class DonationCampController {
         city: parsed.city,
         page: parsed.page,
         limit: parsed.limit,
+      });
+
+      return res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error: any) {
+      return handleControllerError(res, error);
+    }
+  }
+
+  /**
+   * GET /api/camps/eraktkosh/states
+   * Fetches all Indian states/UTs from e-RaktKosh.
+   */
+  async getEraktkoshStates(_req: Request, res: Response) {
+    try {
+      const states = await eraktkoshService.getStates();
+      return res.status(200).json({
+        success: true,
+        data: { states },
+      });
+    } catch (error: any) {
+      return handleControllerError(res, error);
+    }
+  }
+
+  /**
+   * GET /api/camps/eraktkosh/districts?stateCode=29
+   * Fetches districts for a state from e-RaktKosh.
+   */
+  async getEraktkoshDistricts(req: Request, res: Response) {
+    try {
+      const stateCode = String(req.query.stateCode || '');
+      const districts = await eraktkoshService.getDistricts(stateCode);
+      return res.status(200).json({
+        success: true,
+        data: { stateCode, districts },
+      });
+    } catch (error: any) {
+      return handleControllerError(res, error);
+    }
+  }
+
+  /**
+   * GET /api/camps/eraktkosh/live?stateCode=29&districtCode=-1&campDate=YYYY-MM-DD
+   * Scrapes/fetches live blood donation camp schedules from e-RaktKosh with caching.
+   */
+  async getEraktkoshLiveCamps(req: Request, res: Response) {
+    try {
+      const stateCode = req.query.stateCode ? String(req.query.stateCode) : '29';
+      const districtCode = req.query.districtCode ? String(req.query.districtCode) : '-1';
+      const campDate = req.query.campDate ? String(req.query.campDate) : undefined;
+      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+
+      const result = await eraktkoshService.getLiveCamps({
+        stateCode,
+        districtCode,
+        campDate,
+        forceRefresh,
       });
 
       return res.status(200).json({

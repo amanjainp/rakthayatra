@@ -39,6 +39,19 @@ router.get('/:id/stats', authenticate, (req, res) =>
   donationCampController.getStats(req, res)
 );
 
+// Live e-RaktKosh (Govt. of India) Camp Schedule Scraper Endpoints (Publicly accessible, cached)
+router.get('/eraktkosh/states', (req, res) =>
+  donationCampController.getEraktkoshStates(req, res)
+);
+
+router.get('/eraktkosh/districts', (req, res) =>
+  donationCampController.getEraktkoshDistricts(req, res)
+);
+
+router.get('/eraktkosh/live', (req, res) =>
+  donationCampController.getEraktkoshLiveCamps(req, res)
+);
+
 // Public camp listing for public homepage without requiring authentication
 router.get('/public', (req, res) =>
   donationCampController.list(req, res)
